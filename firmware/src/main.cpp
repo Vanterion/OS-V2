@@ -253,6 +253,10 @@ bool startSdBus() {
 }
 
 bool downloadJpegToSd(const String &key) {
+  if (apiBase().isEmpty() || String(VISION_DEVICE_TOKEN).isEmpty()) {
+    statusText = "Set API URL and device token";
+    return false;
+  }
   if (WiFi.status() != WL_CONNECTED) {
     statusText = "Wi-Fi disconnected";
     return false;
@@ -463,6 +467,10 @@ bool renderCloudJpeg(const String &key, const char *title, int16_t top, int16_t 
 
 
 bool requestJson(const String &path, const char *method, const String &body, DynamicJsonDocument &doc) {
+  if (apiBase().isEmpty() || String(VISION_DEVICE_TOKEN).isEmpty()) {
+    statusText = "Set API URL and device token";
+    return false;
+  }
   if (WiFi.status() != WL_CONNECTED) {
     statusText = "Wi-Fi disconnected";
     return false;
@@ -563,6 +571,14 @@ void fetchGallery() {
   }
 
   imageCount = 0;
+  if (doc.overflowed()) {
+    imageCount = 0;
+    statusText = "Gallery response too large";
+    renderGallery();
+    busy = false;
+    return;
+  }
+
   JsonArray list = doc["images"].as<JsonArray>();
   for (JsonObject item : list) {
     if (imageCount >= MAX_IMAGES) break;
@@ -730,6 +746,12 @@ void setup() {
 
 void loop() {
   handleTouch();
+  static uint32_t lastReconnect = 0;
+  if (WiFi.status() != WL_CONNECTED && !String(VISION_WIFI_SSID).isEmpty() &&
+      millis() - lastReconnect >= 15000) {
+    lastReconnect = millis();
+    WiFi.reconnect();
+  }
   static uint32_t lastStatus = 0;
   if (millis() - lastStatus > 10000) {
     lastStatus = millis();
