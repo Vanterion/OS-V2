@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080a10">
+  <title>VANTERION VISION — File Manager</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header><div class="mark">V</div><div><p class="eyebrow">VANTERION</p><h1>VISION</h1></div></header>
+    <section class="panel">
+      <h2>Cloud Library</h2>
+      <p>Upload and manage media files. Upload acceptance does not mean every format is playable on the device.</p>
+      <label>Worker API URL<input id="api" type="url" placeholder="https://your-worker.example.workers.dev"></label>
+      <label>Access token<input id="token" type="password" autocomplete="off" placeholder="Bearer token (keep private)"></label>
+      <label class="upload">Choose files<input id="files" type="file" multiple></label>
+      <button id="upload">Upload selected files</button>
+      <p id="status" role="status"></p>
+    </section>
+    <section class="panel"><div class="list-head"><h2>Files</h2><button id="refresh" class="secondary">Refresh</button></div><ul id="list"></ul></section>
+    <footer>VISION Stage 01 · Cloud-connected media prototype</footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
