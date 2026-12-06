@@ -327,7 +327,11 @@ bool renderCloudJpeg(const String &key, const char *title, int16_t top, int16_t 
 
   tft.fillRect(0, top, 320, areaHeight, TFT_BLACK);
   const uint32_t heapBefore = ESP.getFreeHeap();
+  const bool oldSwapBytes = tft.getSwapBytes();
+  tft.setSwapBytes(false);
+  jpegDecoder.setPixelType(RGB565_BIG_ENDIAN);
   const bool decoded = jpegDecoder.decode(x, y, scaleOption) == 1;
+  tft.setSwapBytes(oldSwapBytes);
   jpegDecoder.close();
   SD.end();
   restoreTouchBus();
