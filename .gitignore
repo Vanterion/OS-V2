@@ -1,0 +1,6 @@
+.pio/
+.vscode/
+.DS_Store
+firmware/include/secrets.h
+firmware/src/secrets.h
+firmware/secrets.h
