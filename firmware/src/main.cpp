@@ -851,7 +851,10 @@ void handleTouch() {
       else if (x < 156 && mediaSelected > 0) { --mediaSelected; renderMediaList(); }
       else if (x < 234 && mediaSelected + 1 < mediaCount) { ++mediaSelected; renderMediaList(); }
       else if (x >= 238 && mediaSelected >= 0) {
-        const bool cached = cacheSelectedMedia();\n        showMessage(cached ? "Saved to SD for offline use" : statusText, cached ? TFT_GREEN : TFT_RED);\n        delay(700);\n        renderMediaList();
+        const bool cached = cacheSelectedMedia();
+        showMessage(cached ? "Saved to SD for offline use" : statusText, cached ? TFT_GREEN : TFT_RED);
+        delay(700);
+        renderMediaList();
       }
     }
   } else if (currentScreen == SCREEN_GALLERY) {
