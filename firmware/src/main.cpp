@@ -38,7 +38,6 @@ static constexpr uint8_t DOWNLOAD_BUFFER_SIZE = 512;
 struct CloudImage {
   String key;
   String name;
-  uint32_t size = 0;
 };
 
 CloudImage images[MAX_IMAGES];
@@ -437,8 +436,8 @@ void fetchGallery() {
   drawHeader("CLOUD GALLERY");
   showMessage("Loading images from Cloud...", TFT_CYAN);
 
-  DynamicJsonDocument doc(4096);
-  if (!requestJson("/api/gallery?limit=12", "GET", "", doc)) {
+  DynamicJsonDocument doc(3072);
+  if (!requestJson("/api/gallery?limit=12&compact=1", "GET", "", doc)) {
     imageCount = 0;
     renderGallery();
     busy = false;
@@ -449,11 +448,8 @@ void fetchGallery() {
   JsonArray list = doc["images"].as<JsonArray>();
   for (JsonObject item : list) {
     if (imageCount >= MAX_IMAGES) break;
-    const char *type = item["contentType"] | "";
-    if (strncmp(type, "image/jpeg", 10) != 0) continue;
     images[imageCount].key = item["key"] | "";
     images[imageCount].name = item["originalName"] | "image";
-    images[imageCount].size = item["size"] | 0;
     imageCount++;
   }
   selectedIndex = imageCount ? 0 : -1;
