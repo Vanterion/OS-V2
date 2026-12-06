@@ -180,7 +180,7 @@ export default {
       if (!key || key.includes("..")) return reply({ error: "Invalid key" }, 400);
       const rangeHeader = request.headers.get("range");
       if (rangeHeader) {
-        const match = /^bytes=(\\d*)-(\\d*)$/.exec(rangeHeader.trim());
+        const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
         if (!match || (!match[1] && !match[2])) return reply({ error: "Invalid byte range" }, 416);
         const head = await env.MEDIA_BUCKET.head(key);
         if (!head) return reply({ error: "Not found" }, 404);
