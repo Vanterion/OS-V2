@@ -119,6 +119,25 @@ String encodePathPart(const String &value) {
   return encoded;
 }
 
+// JPEGDEC stream callbacks: avoid the optional FS_H File& overload,
+// which is declared by some builds but not linked by this library configuration.
+int32_t jpegFileRead(JPEGFILE *handle, uint8_t *buffer, int32_t length) {
+  if (!handle || !handle->fHandle || length <= 0) return 0;
+  File *file = static_cast<File *>(handle->fHandle);
+  return (int32_t)file->read(buffer, (size_t)length);
+}
+
+int32_t jpegFileSeek(JPEGFILE *handle, int32_t position) {
+  if (!handle || !handle->fHandle || position < 0) return 0;
+  File *file = static_cast<File *>(handle->fHandle);
+  return file->seek((uint32_t)position, SeekSet) ? position : 0;
+}
+
+void jpegFileClose(void *handle) {
+  // The caller owns the File object and closes it after JPEGDEC::close().
+  (void)handle;
+}
+
 int jpegDrawBlock(JPEGDRAW *block) {
   // JPEGDEC sends one small MCU block at a time; no full-screen sprite.
   tft.pushImage(block->x, block->y, block->iWidth, block->iHeight, block->pPixels);
@@ -374,7 +393,7 @@ bool renderCloudJpeg(const String &key, const char *title, int16_t top, int16_t 
   }
 
   const uint32_t fileBytes = imageFile.size();
-  if (!jpegDecoder.open(imageFile, jpegDrawBlock)) {
+  if (!jpegDecoder.open(&imageFile, (int)fileBytes, jpegFileClose, jpegFileRead, jpegFileSeek, jpegDrawBlock)) {
     imageFile.close();
     SD.end();
     restoreTouchBus();
@@ -458,11 +477,16 @@ bool requestJson(const String &path, const char *method, const String &body, Dyn
 
   http.setTimeout(12000);
   http.addHeader("Authorization", String("Bearer ") + VISION_DEVICE_TOKEN);
-  if (method == "PUT") http.addHeader("Content-Type", "application/json");
+  if (strcmp(method, "PUT") == 0) http.addHeader("Content-Type", "application/json");
 
   int code = -1;
-  if (method == "GET") code = http.GET();
-  else if (method == "PUT") code = http.PUT(body);
+  if (strcmp(method, "GET") == 0) code = http.GET();
+  else if (strcmp(method, "PUT") == 0) code = http.PUT(body);
+  else {
+    statusText = "Unsupported HTTP method";
+    http.end();
+    return false;
+  }
 
   if (code < 200 || code >= 300) {
     statusText = "Cloud HTTP " + String(code);
@@ -706,7 +730,7 @@ void loop() {
   if (millis() - lastStatus > 10000) {
     lastStatus = millis();
     Serial.printf("[MEM] free=%u min=%u wifi=%d gallery=%u\n",
-      ESP.getFreeHeap(), ESP.getMinFreeHeap(), WiFi.status(), imageCount);
+      (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(), (int)WiFi.status(), (unsigned int)imageCount);
   }
   delay(15);
 }
