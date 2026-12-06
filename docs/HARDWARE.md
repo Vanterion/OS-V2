@@ -1,32 +1,45 @@
-# Hardware — Stage 01
+# Hardware — ESP32-2432S028R CYD
 
-## Selected target
+## Confirmed project target
 
-- Main module: ESP32-WROOM-32 (confirm exact DevKit and flash size)
-- Display: 2.8-inch TFT, 320x240, touchscreen
-- Audio: I2S amplifier + internal speaker
-- Wireless: Wi-Fi + Bluetooth (Classic/BLE support depends on exact ESP32 variant and SDK configuration)
-- Storage: Cloudflare R2; no SD card
+- Board: ESP32-2432S028R (Cheap Yellow Display / CYD)
+- MCU: ESP32-WROOM-32 family
+- Display: 2.8-inch 240x320 TFT, commonly ILI9341
+- Touch: resistive XPT2046, commonly sharing the display SPI bus
+- Wi-Fi: onboard ESP32
+- Cloud media storage: Cloudflare R2
 
-## Must confirm before wiring
+## Common CYD pin map used by the firmware
 
-1. TFT controller (ILI9341 or other)
-2. Touch controller (XPT2046 or other)
-3. SPI pins and chip-select / data-command / reset pins
-4. I2S BCLK, LRCLK, DATA pins
-5. Amplifier model and speaker impedance/power
-6. Exact WROOM board and available GPIOs
+| Signal | GPIO |
+|---|---:|
+| TFT SCLK | 14 |
+| TFT MISO | 12 |
+| TFT MOSI | 13 |
+| TFT CS | 15 |
+| TFT DC | 2 |
+| TFT RESET | tied to board reset / -1 |
+| TFT backlight | 21 |
+| Touch CS | 33 |
+| Touch IRQ | 36 (not required by current polling implementation) |
 
-Do not assume the CYD pinout applies to a separate WROOM DevKit.
+These are common ESP32-2432S028R CYD assignments, not a guarantee for every board revision or clone. Confirm silkscreen and board revision before attaching external hardware. GPIO 12 is a boot-strapping pin; avoid adding external circuitry that forces an unsuitable level during boot.
 
-## Display memory
+## Firmware display stack
 
-Use LVGL partial rendering or a direct strip renderer. Avoid allocating a full 320x240 RGB565 framebuffer (153,600 bytes) because that consumes a large fraction of available internal RAM.
+- TFT_eSPI drives the ILI9341 display.
+- TFT_eSPI touch support reads the XPT2046 using TOUCH_CS.
+- Touch calibration is performed once and stored in ESP32 Preferences (NVS).
+- The current UI is landscape 320x240.
 
-## Audio
+## Important constraints
 
-Use I2S DMA for the internal speaker. MP3 decoding will be integrated only after confirming the decoder library's memory footprint and testing heap headroom. Bluetooth A2DP output is a separate milestone and may reduce available resources.
+- The standard ESP32-WROOM-32 has no PSRAM. Do not allocate a full-screen RGB565 framebuffer (about 150 KiB).
+- Current Stage 03 firmware implements the home screen, Cloud Gallery metadata list, touch selection, and cloud wallpaper-key selection.
+- Actual JPEG/PNG/WebP decoding and drawing on the TFT is not yet implemented. Start with baseline JPEG and a streaming/strip decoder; do not download entire large images into RAM.
+- Cloud API currently uses a prototype bearer token. A token embedded in firmware can be extracted. Replace it with per-device, revocable, short-lived credentials before public deployment.
+- TLS certificate verification must replace the prototype's insecure TLS setting before production.
 
-## Video expectation
+## External modules
 
-Direct MP4/H.264 decoding is out of scope for the standard WROOM-32. MP4 is accepted into cloud storage, then must be converted off-device to a constrained format. The achievable resolution and frame rate will be determined by hardware tests.
+The CYD has limited exposed GPIO. Do not assign speaker, SD, or other peripherals until the exact board revision and occupied pins are checked.
