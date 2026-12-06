@@ -63,3 +63,14 @@ These are common ESP32-2432S028R assignments, not a guarantee for every board re
 ## External modules
 
 The CYD has limited exposed GPIO. The board also has an SD slot and audio-related circuitry on some revisions, but do not assign external peripherals until the exact board revision and occupied pins are checked.
+
+
+## Stage 05 — Media Center library
+
+- The home screen now includes a Media Center entry.
+- The local library scanner creates `/Music` and `/Videos` folders when missing and lists up to 16 matching files from each folder.
+- Music filter: `.mp3`.
+- Video filter: `.mjpeg`, `.mjpg`, and `.avi` (AVI is listed only; it is not a promise that every AVI codec can play).
+- The scanner uses the existing SD SPI bus setup, then restores the touch SPI bus.
+- This stage is a library/UI foundation only. MP3 decoding/output and MJPEG frame/audio playback are not implemented yet.
+- No GPIO assignments were changed for audio. Keep the known-working speaker connection unchanged while the playback backend and exact audio interface are verified.
