@@ -16,17 +16,18 @@ A cloud-connected media player project for ESP32-WROOM-32 with a 2.8-inch 320x24
 - `web-manager/` — phone-friendly browser file manager
 - `docs/` — architecture, formats, hardware and development notes
 
-## Current firmware status — Stage 03
+## Current firmware status — Stage 04
 
-The firmware targets the ESP32-2432S028R CYD and includes the TFT_eSPI UI, XPT2046 touch, Wi-Fi, Cloud Gallery, wallpaper selection, and a low-RAM baseline JPEG renderer. JPEG files are streamed to the onboard microSD slot in 512-byte chunks and decoded from the card with JPEGDEC using 512-pixel output blocks; gallery metadata is limited to 12 compact entries. A full-image RAM buffer and full-screen framebuffer are avoided. This code has been committed but has **not yet been compiled or tested on physical hardware**. PNG/WebP rendering, MP3 playback, and video playback are not implemented yet.
+The firmware targets the ESP32-2432S028R CYD and includes the TFT_eSPI UI, XPT2046 touch, Wi-Fi, Cloud Gallery, wallpaper selection, and a low-RAM baseline JPEG renderer. JPEG files are streamed to the onboard microSD slot in 512-byte chunks and decoded from the card with JPEGDEC using 512-pixel output blocks; gallery metadata is limited to 12 compact entries. A full-image RAM buffer and full-screen framebuffer are avoided. The previous firmware revision passed the GitHub Actions PlatformIO build. Later stability fixes are being rebuilt. The firmware has **not yet been tested on physical hardware**. PNG/WebP rendering, MP3 playback, and video playback are not implemented yet.
 
 ## Hardware target
 
-- ESP32-WROOM-32
-- 2.8-inch 320x240 TFT + touch (exact controller and touch controller must be confirmed)
-- I2S amplifier + internal speaker
-- Bluetooth audio as a separate output mode
-- Cloudflare R2 for primary media storage; microSD is used as a temporary low-RAM image cache by the current JPEG renderer
+- ESP32-2432S028R CYD (ESP32-WROOM-32, 2.8-inch 320x240 TFT + XPT2046 touch)
+- Common TFT controller: ILI9341; verify the exact board revision before flashing
+- Onboard microSD slot for temporary JPEG cache
+- Cloudflare R2 for primary media storage
+
+Audio playback, Bluetooth audio, PNG/WebP rendering, and video playback are not implemented in this firmware stage.
 
 ## Cloud setup
 
