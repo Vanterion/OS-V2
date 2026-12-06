@@ -727,20 +727,24 @@ bool cacheSelectedMedia() {
   }
   http.end(); output.flush(); output.close();
   const bool complete = writeOk && received == (uint32_t)expected;
+  bool cached = false;
   if (complete) {
     SD.remove(path);
     if (!SD.rename(tempPath, path)) {
-      statusText = "Cache rename failed"; SD.remove(tempPath);
+      statusText = "Cache rename failed";
+      SD.remove(tempPath);
     } else {
       mediaFiles[mediaSelected].path = path;
       mediaFiles[mediaSelected].size = received;
       statusText = "Saved for offline use";
+      cached = true;
     }
   } else {
-    statusText = "Media download incomplete"; SD.remove(tempPath);
+    statusText = "Media download incomplete";
+    SD.remove(tempPath);
   }
   SD.end(); restoreTouchBus();
-  return complete;
+  return cached;
 }
 
 bool scanOfflineMedia(bool video) {
