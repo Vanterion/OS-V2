@@ -33,8 +33,10 @@ The wallpaper selection is stored in R2 at `system/wallpaper.json`. Original ima
 
 ## Security and production work
 
-The current prototype uses a shared bearer token and permissive CORS to simplify bring-up. Do not treat CORS as authentication. Before public deployment, restrict CORS to the real manager origin, add per-device identity and short-lived authorization, quotas, robust pagination, resumable/multipart uploads for large files, metadata persistence, and short-lived download authorization. Never expose the long-lived device secret in a public website.
+CORS is restricted to one exact browser origin configured with the Worker variable `WEB_MANAGER_ORIGIN`. Set it to the full origin of the deployed manager, including scheme and any non-default port, for example `https://manager.example.com` (no trailing slash). If it is unset, browser cross-origin access is intentionally denied. Requests without an Origin header, such as the ESP32 device requests, do not need a CORS allow-origin header.
+
+Do not treat CORS as authentication. All API routes other than `/health` still require `Authorization: Bearer <DEVICE_API_TOKEN>`. The prototype still uses one shared bearer token; before public deployment, add per-device identity and revocable/short-lived authorization, quotas, robust pagination, resumable/multipart uploads for large files, metadata persistence, and short-lived download authorization. Never expose the long-lived device secret in a public website.
 
 ## Device integration status
 
-The browser manager can upload files, list the Cloud Gallery, preview browser-supported images, and save a selected wallpaper key. The CYD firmware can fetch and render baseline JPEG files from R2 using the SD card as a temporary cache. It does not render PNG/WebP or play audio/video yet. The firmware's TLS certificate verification is currently disabled for prototype bring-up and must be fixed before production.
+The browser manager can upload files, list the Cloud Gallery, preview browser-supported images, and save a selected wallpaper key. The CYD firmware can fetch and render baseline JPEG files from R2 using the SD card as a temporary cache. It does not render PNG/WebP or play audio/video yet. The firmware's TLS certificate verification is currently disabled for prototype bring-up and must be fixed before production. Do not deploy this firmware for untrusted networks until certificate validation is enabled.
