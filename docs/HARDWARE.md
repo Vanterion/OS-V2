@@ -67,14 +67,12 @@ The CYD has limited exposed GPIO. The board also has an SD slot and audio-relate
 
 ## Stage 05 — Media Center library
 
-- The home screen now includes a Media Center entry.
-- The local library scanner creates `/Music` and `/Videos` folders when missing and lists up to 16 matching files from each folder.
-- Music filter: `.mp3`.
-- Video filter: `.mjpeg`, `.mjpg`, and `.avi` (AVI is listed only; it is not a promise that every AVI codec can play).
-- The scanner uses the existing SD SPI bus setup, then restores the touch SPI bus.
-- This stage is a library/UI foundation only. MP3 decoding/output and MJPEG frame/audio playback are not implemented yet.
+- The Media Center lists MP3 and MJPEG media from Cloudflare R2 through the authenticated Worker API.
+- The device can cache selected cloud media to `/media/music` or `/media/videos` on SD (25 MiB per file).
+- If the cloud library cannot be reached, the device falls back to scanning those SD cache folders and can show already-cached media offline.
+- The SD card is a device cache/offline library, not the primary upload workflow. Uploads are made through the Web Manager to Cloudflare R2.
+- MP3 decoding/audio playback and MJPEG frame playback are not implemented yet.
 - No GPIO assignments were changed for audio. Keep the known-working speaker connection unchanged while the playback backend and exact audio interface are verified.
-
 
 ## Hybrid media cache
 
