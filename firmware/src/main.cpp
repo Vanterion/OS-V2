@@ -49,7 +49,7 @@ bool busy = false;
 uint8_t bootLogLine = 0;
 
 static constexpr uint8_t MAX_MEDIA_FILES = 16;
-struct MediaEntry { String name; String path; uint32_t size; };
+struct MediaEntry { String name; String path; String key; uint32_t size; };
 MediaEntry mediaFiles[MAX_MEDIA_FILES];
 uint8_t mediaCount = 0;
 int8_t mediaSelected = -1;
@@ -61,7 +61,8 @@ void renderHome();
 void renderWallpaper();
 void setSelectedWallpaper();
 void renderMediaHome();
-void scanMediaFiles(bool video);
+void fetchCloudMedia(bool video);
+bool cacheSelectedMedia();
 
 enum Screen : uint8_t { SCREEN_HOME, SCREEN_GALLERY, SCREEN_WALLPAPER, SCREEN_PREVIEW, SCREEN_SETTINGS, SCREEN_MEDIA, SCREEN_MEDIA_LIST };
 Screen currentScreen = SCREEN_HOME;
@@ -635,22 +636,15 @@ void renderGallery() {
 }
 
 
-bool hasMediaExtension(const String &name, bool video) {
-  String lower = name;
-  lower.toLowerCase();
-  if (video) return lower.endsWith(".mjpeg") || lower.endsWith(".mjpg") || lower.endsWith(".avi");
-  return lower.endsWith(".mp3");
-}
-
 void renderMediaList() {
-  drawHeader(browsingVideo ? "VIDEO LIBRARY" : "MUSIC LIBRARY");
+  drawHeader(browsingVideo ? "CLOUD VIDEOS" : "CLOUD MUSIC");
   tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  tft.drawString(String(mediaCount) + " files on SD card", 10, 39, 1);
+  tft.drawString(String(mediaCount) + " cloud files", 10, 39, 1);
   if (!mediaCount) {
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawCentreString(browsingVideo ? "No video files found" : "No MP3 files found", 160, 88, 2);
+    tft.drawCentreString(browsingVideo ? "No cloud videos found" : "No cloud MP3 files found", 160, 88, 2);
     tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
-    tft.drawCentreString(browsingVideo ? "Put MJPEG files in /Videos" : "Put MP3 files in /Music", 160, 112, 1);
+    tft.drawCentreString("Upload media using Web Manager", 160, 112, 1);
   } else {
     const int start = max(0, min((int)mediaSelected - 2, (int)mediaCount - 5));
     for (int row = 0; row < 5; ++row) {
@@ -668,44 +662,107 @@ void renderMediaList() {
   drawButton(4, 198, 72, 34, "BACK", 0x4208);
   drawButton(82, 198, 72, 34, "PREV", 0x18E3);
   drawButton(160, 198, 72, 34, "NEXT", 0x18E3);
-  drawButton(238, 198, 78, 34, "OPEN", 0x041F);
+  drawButton(238, 198, 78, 34, "CACHE", 0x041F);
 }
 
-void scanMediaFiles(bool video) {
-  browsingVideo = video;
-  mediaCount = 0;
-  mediaSelected = -1;
-  currentScreen = SCREEN_MEDIA_LIST;
-  drawHeader(video ? "VIDEO LIBRARY" : "MUSIC LIBRARY");
-  showMessage("Scanning SD card...", TFT_CYAN);
-
-  if (!startSdBus()) {
-    renderMediaList();
-    showMessage("SD card unavailable", TFT_RED);
-    return;
+bool cacheSelectedMedia() {
+  if (mediaSelected < 0 || mediaSelected >= mediaCount) return false;
+  if (WiFi.status() != WL_CONNECTED) { statusText = "Wi-Fi disconnected"; return false; }
+  if (!startSdBus()) return false;
+  const String folder = browsingVideo ? "/media/videos" : "/media/music";
+  if (!SD.exists("/media")) SD.mkdir("/media");
+  if (!SD.exists(folder)) SD.mkdir(folder);
+  String safeName = mediaFiles[mediaSelected].name;
+  safeName.replace("/", "_");
+  safeName.replace("\\", "_");
+  const String path = folder + "/" + safeName;
+  const String tempPath = path + ".part";
+  SD.remove(tempPath);
+  File output = SD.open(tempPath, FILE_WRITE);
+  if (!output) {
+    statusText = "Cannot create cache file";
+    SD.end(); restoreTouchBus(); return false;
   }
 
-  const char *folder = video ? "/Videos" : "/Music";
-  if (!SD.exists(folder)) SD.mkdir(folder);
-  File directory = SD.open(folder);
-  if (directory && directory.isDirectory()) {
-    File entry = directory.openNextFile();
-    while (entry && mediaCount < MAX_MEDIA_FILES) {
-      if (!entry.isDirectory() && hasMediaExtension(String(entry.name()), video)) {
-        mediaFiles[mediaCount].name = String(entry.name());
-        mediaFiles[mediaCount].path = String(folder) + "/" + String(entry.name());
-        mediaFiles[mediaCount].size = (uint32_t)entry.size();
-        ++mediaCount;
-      }
-      entry.close();
-      entry = directory.openNextFile();
+  WiFiClientSecure tls;
+  tls.setInsecure();
+  HTTPClient http;
+  const String url = apiBase() + "/api/files/" + encodePathPart(mediaFiles[mediaSelected].key);
+  if (!http.begin(tls, url)) {
+    output.close(); SD.remove(tempPath); SD.end(); restoreTouchBus();
+    statusText = "Cannot open Cloud media URL"; return false;
+  }
+  http.setTimeout(20000);
+  http.addHeader("Authorization", String("Bearer ") + VISION_DEVICE_TOKEN);
+  const int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    statusText = "Media HTTP " + String(code);
+    http.end(); output.close(); SD.remove(tempPath); SD.end(); restoreTouchBus();
+    return false;
+  }
+  const int expected = http.getSize();
+  const uint32_t maxBytes = 25UL * 1024UL * 1024UL;
+  if (expected <= 0 || (uint32_t)expected > maxBytes) {
+    statusText = "Media size invalid or over 25 MB";
+    http.end(); output.close(); SD.remove(tempPath); SD.end(); restoreTouchBus();
+    return false;
+  }
+
+  Stream *stream = http.getStreamPtr();
+  uint8_t buffer[DOWNLOAD_BUFFER_SIZE];
+  uint32_t received = 0, lastDataAt = millis();
+  bool writeOk = true;
+  while ((http.connected() || stream->available()) && received < (uint32_t)expected) {
+    const int available = stream->available();
+    if (available > 0) {
+      const size_t count = (size_t)min(available, (int)sizeof(buffer));
+      const int n = stream->readBytes(buffer, count);
+      if (n <= 0 || output.write(buffer, (size_t)n) != (size_t)n) { writeOk = false; break; }
+      received += (uint32_t)n;
+      lastDataAt = millis();
+    } else {
+      if (millis() - lastDataAt > 20000) break;
+      delay(1);
     }
   }
-  if (directory) directory.close();
-  SD.end();
-  restoreTouchBus();
+  http.end(); output.flush(); output.close();
+  const bool complete = writeOk && received == (uint32_t)expected;
+  if (complete) {
+    SD.remove(path);
+    if (!SD.rename(tempPath, path)) {
+      statusText = "Cache rename failed"; SD.remove(tempPath);
+    } else {
+      mediaFiles[mediaSelected].path = path;
+      mediaFiles[mediaSelected].size = received;
+      statusText = "Saved for offline use";
+    }
+  } else {
+    statusText = "Media download incomplete"; SD.remove(tempPath);
+  }
+  SD.end(); restoreTouchBus();
+  return complete;
+}
 
-  if (mediaCount) mediaSelected = 0;
+void fetchCloudMedia(bool video) {
+  browsingVideo = video; mediaCount = 0; mediaSelected = -1;
+  currentScreen = SCREEN_MEDIA_LIST;
+  drawHeader(video ? "CLOUD VIDEOS" : "CLOUD MUSIC");
+  showMessage("Loading Cloud library...", TFT_CYAN);
+  DynamicJsonDocument doc(4096);
+  const String endpoint = String("/api/media?type=") + (video ? "video" : "audio") + "&limit=16";
+  if (!requestJson(endpoint, "GET", "", doc)) {
+    renderMediaList(); showMessage(statusText, TFT_RED); return;
+  }
+  JsonArray files = doc["files"].as<JsonArray>();
+  for (JsonObject item : files) {
+    if (mediaCount >= MAX_MEDIA_FILES) break;
+    mediaFiles[mediaCount].name = item["name"] | "media";
+    mediaFiles[mediaCount].key = item["key"] | "";
+    mediaFiles[mediaCount].size = item["size"] | 0;
+    mediaFiles[mediaCount].path = "";
+    if (!mediaFiles[mediaCount].key.isEmpty()) ++mediaCount;
+  }
+  mediaSelected = mediaCount ? 0 : -1;
   renderMediaList();
 }
 
@@ -779,8 +836,8 @@ void handleTouch() {
       renderHome();
     }
   } else if (currentScreen == SCREEN_MEDIA) {
-    if (y >= 82 && y < 120) scanMediaFiles(false);
-    else if (y >= 130 && y < 168) scanMediaFiles(true);
+    if (y >= 82 && y < 120) fetchCloudMedia(false);
+    else if (y >= 130 && y < 168) fetchCloudMedia(true);
     else if (y >= 184 && y < 222) renderHome();
   } else if (currentScreen == SCREEN_MEDIA_LIST) {
     if (y >= 51 && y < 186 && mediaCount) {
@@ -794,7 +851,7 @@ void handleTouch() {
       else if (x < 156 && mediaSelected > 0) { --mediaSelected; renderMediaList(); }
       else if (x < 234 && mediaSelected + 1 < mediaCount) { ++mediaSelected; renderMediaList(); }
       else if (x >= 238 && mediaSelected >= 0) {
-        showMessage(browsingVideo ? "MJPEG playback engine: next stage" : "MP3 playback engine: next stage", TFT_YELLOW);
+        const bool cached = cacheSelectedMedia();\n        showMessage(cached ? "Saved to SD for offline use" : statusText, cached ? TFT_GREEN : TFT_RED);\n        delay(700);\n        renderMediaList();
       }
     }
   } else if (currentScreen == SCREEN_GALLERY) {
