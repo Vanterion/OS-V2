@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#080a10">
-  <title>VANTERION VISION — File Manager</title>
+  <title>VANTERION VISION — Cloud Media</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,15 +12,21 @@
     <header><div class="mark">V</div><div><p class="eyebrow">VANTERION</p><h1>VISION</h1></div></header>
     <section class="panel">
       <h2>Cloud Library</h2>
-      <p>Upload and manage media files. Upload acceptance does not mean every format is playable on the device.</p>
+      <p>Upload media files to Cloudflare R2. Images appear in Gallery and can be selected as the device wallpaper.</p>
       <label>Worker API URL<input id="api" type="url" placeholder="https://your-worker.example.workers.dev"></label>
-      <label>Access token<input id="token" type="password" autocomplete="off" placeholder="Bearer token (keep private)"></label>
+      <label>Access token<input id="token" type="password" autocomplete="off" placeholder="Access token (keep private)"></label>
       <label class="upload">Choose files<input id="files" type="file" multiple></label>
       <button id="upload">Upload selected files</button>
-      <p id="status" role="status"></p>
+      <p id="status" role="status" aria-live="polite"></p>
     </section>
-    <section class="panel"><div class="list-head"><h2>Files</h2><button id="refresh" class="secondary">Refresh</button></div><ul id="list"></ul></section>
-    <footer>VISION Stage 01 · Cloud-connected media prototype</footer>
+    <section class="panel">
+      <div class="list-head"><h2>Cloud Gallery</h2><button id="refreshGallery" class="secondary">Refresh</button></div>
+      <p>Choose an image to set it as the VANTERION VISION wallpaper.</p>
+      <div id="wallpaper" class="wallpaper"><span>No wallpaper selected</span></div>
+      <div id="gallery" class="gallery"></div>
+    </section>
+    <section class="panel"><div class="list-head"><h2>All Cloud Files</h2><button id="refresh" class="secondary">Refresh</button></div><ul id="list"></ul></section>
+    <footer>VISION Stage 02 · Cloud Gallery + Wallpaper</footer>
   </main>
   <script src="app.js"></script>
 </body>
