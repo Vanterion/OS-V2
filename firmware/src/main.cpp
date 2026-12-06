@@ -5,7 +5,15 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <TFT_eSPI.h>
-#include "secrets.h"
+#include <string.h>
+#if __has_include("secrets.h")
+  #include "secrets.h"
+#else
+  #define VISION_WIFI_SSID ""
+  #define VISION_WIFI_PASSWORD ""
+  #define VISION_API_URL ""
+  #define VISION_DEVICE_TOKEN ""
+#endif
 
 // CYD ESP32-2432S028R: ILI9341 TFT + XPT2046 touch.
 // TFT_eSPI pin/controller setup is supplied in platformio.ini build_flags.
@@ -64,7 +72,7 @@ void showMessage(const String &message, uint16_t color = TFT_WHITE) {
   tft.drawCentreString(message, 160, 55, 2);
 }
 
-bool requestJson(const String &path, const char *method, const String &body, JsonDocument &doc) {
+bool requestJson(const String &path, const char *method, const String &body, DynamicJsonDocument &doc) {
   if (WiFi.status() != WL_CONNECTED) {
     statusText = "Wi-Fi disconnected";
     return false;
@@ -136,7 +144,7 @@ bool connectWiFi() {
 }
 
 void loadWallpaper() {
-  JsonDocument doc;
+  DynamicJsonDocument doc(12288);
   if (!requestJson("/api/wallpaper", "GET", "", doc)) return;
   wallpaperKey = doc["key"] | "";
   prefs.begin("vision", false);
@@ -246,7 +254,7 @@ void setSelectedWallpaper() {
   String body;
   serializeJson(doc, body);
 
-  JsonDocument response;
+  DynamicJsonDocument response(1024);
   if (!requestJson("/api/wallpaper", "PUT", body, response)) {
     showMessage(statusText, TFT_RED);
     return;
