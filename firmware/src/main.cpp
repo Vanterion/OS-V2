@@ -9,6 +9,10 @@
 #include <SPI.h>
 #include <XPT2046_Touchscreen.h>
 #include <TFT_eSPI.h>
+#include <WebServer.h>
+#include <AudioFileSourceHTTPStream.h>
+#include <AudioGeneratorMP3.h>
+#include <AudioOutputI2S.h>
 #include <string.h>
 #if __has_include("secrets.h")
   #include "secrets.h"
@@ -27,6 +31,11 @@ SPIClass touchSPI(VSPI);
 XPT2046_Touchscreen touch(33, 36);
 Preferences prefs;
 JPEGDEC jpegDecoder;
+WebServer mediaWeb(80);
+AudioGeneratorMP3 *mp3 = nullptr;
+AudioFileSourceHTTPStream *audioSource = nullptr;
+AudioOutputI2S *audioOutput = nullptr;
+String nowPlaying = "";
 
 static constexpr uint8_t MAX_IMAGES = 12;
 static constexpr int16_t HEADER_H = 34;
@@ -66,6 +75,88 @@ bool cacheSelectedMedia();
 
 enum Screen : uint8_t { SCREEN_HOME, SCREEN_GALLERY, SCREEN_WALLPAPER, SCREEN_PREVIEW, SCREEN_SETTINGS, SCREEN_MEDIA, SCREEN_MEDIA_LIST };
 Screen currentScreen = SCREEN_HOME;
+
+const char MEDIA_WEB_PAGE[] PROGMEM = R"HTML(
+<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VANTERION Media</title><style>
+*{box-sizing:border-box}body{margin:0;background:#090b10;color:#f4f6fa;font:16px system-ui;display:grid;min-height:100vh;place-items:center}
+main{width:min(92vw,440px);padding:26px;background:#141821;border:1px solid #283142;border-radius:22px}
+h1{font-size:22px;margin:0 0 6px}p{color:#9ba7b8;font-size:14px}
+input{width:100%;padding:14px;border-radius:12px;border:1px solid #39465a;background:#0c1018;color:white;margin:12px 0}
+button{border:0;border-radius:12px;padding:13px 18px;background:#526dff;color:white;font-weight:650;margin:4px}
+button.secondary{background:#30394a}input[type=range]{padding:0;accent-color:#7185ff}
+#status{min-height:22px;color:#aab8ff;font-size:13px}
+</style><main><h1>VANTERION MEDIA</h1><p>Stream MP3 to your device speaker over Wi-Fi. Nothing is saved.</p>
+<form id="play"><input id="url" type="url" required placeholder="http://example.com/song.mp3"><button>Play</button><button class="secondary" type="button" id="stop">Stop</button></form>
+<p>Volume</p><input id="volume" type="range" min="0" max="100" value="65"><div id="status">Ready</div>
+<script>
+const status=document.querySelector('#status');
+async function send(path,body){try{const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const j=await r.json();status.textContent=j.message||j.error||r.statusText;}catch(e){status.textContent='Cannot reach device';}}
+document.querySelector('#play').onsubmit=e=>{e.preventDefault();send('/api/play',{url:document.querySelector('#url').value});};
+document.querySelector('#stop').onclick=()=>send('/api/stop');
+document.querySelector('#volume').oninput=e=>send('/api/volume',{value:Number(e.target.value)/100});
+</script></main></html>)HTML";
+
+void stopAudio() {
+  if (mp3) { if (mp3->isRunning()) mp3->stop(); delete mp3; mp3 = nullptr; }
+  if (audioSource) { delete audioSource; audioSource = nullptr; }
+  nowPlaying = "";
+}
+
+void beginWebMedia() {
+  mediaWeb.on("/", HTTP_GET, []() {
+    mediaWeb.send_P(200, "text/html; charset=utf-8", MEDIA_WEB_PAGE);
+  });
+  mediaWeb.on("/api/status", HTTP_GET, []() {
+    mediaWeb.send(200, "application/json", String("{\"playing\":") + (mp3 && mp3->isRunning() ? "true" : "false") + ",\"name\":\"" + nowPlaying + "\"}");
+  });
+  mediaWeb.on("/api/play", HTTP_POST, []() {
+    DynamicJsonDocument body(768);
+    if (deserializeJson(body, mediaWeb.arg("plain"))) {
+      mediaWeb.send(400, "application/json", "{\"error\":\"Invalid JSON\"}"); return;
+    }
+    String url = body["url"] | "";
+    url.trim();
+    if (!url.startsWith("http://") || !url.endsWith(".mp3")) {
+      mediaWeb.send(400, "application/json", "{\"error\":\"Use a direct HTTP MP3 URL ending in .mp3\"}"); return;
+    }
+    stopAudio();
+    audioSource = new AudioFileSourceHTTPStream(url.c_str());
+    mp3 = new AudioGeneratorMP3();
+    if (!audioSource || !mp3 || !mp3->begin(audioSource, audioOutput)) {
+      stopAudio();
+      mediaWeb.send(502, "application/json", "{\"error\":\"Could not start MP3 stream\"}"); return;
+    }
+    nowPlaying = url.substring(url.lastIndexOf('/') + 1);
+    mediaWeb.send(200, "application/json", "{\"message\":\"Playing on device speaker\"}");
+  });
+  mediaWeb.on("/api/stop", HTTP_POST, []() {
+    stopAudio();
+    mediaWeb.send(200, "application/json", "{\"message\":\"Stopped\"}");
+  });
+  mediaWeb.on("/api/volume", HTTP_POST, []() {
+    DynamicJsonDocument body(128);
+    if (deserializeJson(body, mediaWeb.arg("plain"))) {
+      mediaWeb.send(400, "application/json", "{\"error\":\"Invalid JSON\"}"); return;
+    }
+    float value = body["value"] | 0.65f;
+    value = constrain(value, 0.0f, 1.0f);
+    if (audioOutput) audioOutput->SetGain(value);
+    mediaWeb.send(200, "application/json", "{\"message\":\"Volume updated\"}");
+  });
+  mediaWeb.begin();
+  Serial.printf("[MEDIA WEB] http://%s/\n", WiFi.localIP().toString().c_str());
+}
+
+void handleWebMedia() {
+  mediaWeb.handleClient();
+  if (mp3 && mp3->isRunning() && !mp3->loop()) {
+    mp3->stop();
+    if (audioSource) { delete audioSource; audioSource = nullptr; }
+    delete mp3; mp3 = nullptr;
+    nowPlaying = "";
+  }
+}
 
 // Initial raw range; verify on the physical panel and tune if taps are offset.
 static constexpr int TOUCH_X_MIN = 200;
@@ -966,10 +1057,17 @@ void setup() {
   renderHome();
   connectWiFi();
   loadWallpaper();
+  audioOutput = new AudioOutputI2S(0, AudioOutputI2S::INTERNAL_DAC);
+  if (audioOutput) { audioOutput->SetOutputModeMono(true); audioOutput->SetGain(0.65f); }
+  beginWebMedia();
+  tft.fillRect(0, 76, 320, 14, TFT_BLACK);
+  tft.setTextColor(TFT_GREEN, TFT_BLACK);
+  tft.drawCentreString("WEB PLAYER: " + WiFi.localIP().toString(), 160, 78, 1);
   renderHome();
 }
 
 void loop() {
+  handleWebMedia();
   handleTouch();
   static uint32_t lastReconnect = 0;
   if (WiFi.status() != WL_CONNECTED && !String(VISION_WIFI_SSID).isEmpty() &&
