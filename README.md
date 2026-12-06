@@ -18,7 +18,7 @@ A cloud-connected media player project for ESP32-WROOM-32 with a 2.8-inch 320x24
 
 ## Current firmware status — Stage 03
 
-The firmware targets the ESP32-2432S028R CYD and includes the TFT_eSPI UI, XPT2046 touch, Wi-Fi, Cloud Gallery, wallpaper selection, and a low-RAM baseline JPEG renderer. JPEG files are streamed to the onboard microSD slot in 512-byte chunks and decoded from the card with JPEGDEC using small MCU blocks; a full-image RAM buffer and full-screen framebuffer are avoided. This code has been committed but has **not yet been compiled or tested on physical hardware**. PNG/WebP rendering, MP3 playback, and video playback are not implemented yet.
+The firmware targets the ESP32-2432S028R CYD and includes the TFT_eSPI UI, XPT2046 touch, Wi-Fi, Cloud Gallery, wallpaper selection, and a low-RAM baseline JPEG renderer. JPEG files are streamed to the onboard microSD slot in 512-byte chunks and decoded from the card with JPEGDEC using 512-pixel output blocks; gallery metadata is limited to 12 compact entries. A full-image RAM buffer and full-screen framebuffer are avoided. This code has been committed but has **not yet been compiled or tested on physical hardware**. PNG/WebP rendering, MP3 playback, and video playback are not implemented yet.
 
 ## Hardware target
 
