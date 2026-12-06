@@ -52,7 +52,11 @@ export default {
 
     if (url.pathname === "/api/gallery" && request.method === "GET") {
       const cursor = url.searchParams.get("cursor") || undefined;
-      const result = await env.MEDIA_BUCKET.list({ cursor, limit: 100 });
+      const requestedLimit = Number(url.searchParams.get("limit") || 100);
+      const limit = Number.isFinite(requestedLimit)
+        ? Math.min(100, Math.max(1, Math.floor(requestedLimit)))
+        : 100;
+      const result = await env.MEDIA_BUCKET.list({ cursor, limit });
       const images = result.objects
         .filter((o) => isImage(o.httpMetadata?.contentType || ""))
         .map((o) => ({
