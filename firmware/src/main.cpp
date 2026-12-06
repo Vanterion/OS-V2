@@ -1,29 +1,342 @@
 #include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <TFT_eSPI.h>
+#include "secrets.h"
 
-// Stage 01 bring-up only. Display, touch, audio, Wi-Fi and media modules
-// will be added after the exact board/pinout is confirmed.
+// CYD ESP32-2432S028R: ILI9341 TFT + XPT2046 touch.
+// TFT_eSPI pin/controller setup is supplied in platformio.ini build_flags.
 
-static void printSystemStatus() {
-  Serial.println();
-  Serial.println("VANTERION VISION");
-  Serial.printf("Chip: %s\n", ESP.getChipModel());
-  Serial.printf("CPU: %u MHz\n", ESP.getCpuFreqMHz());
-  Serial.printf("Free heap: %u bytes\n", ESP.getFreeHeap());
-  Serial.printf("Minimum free heap: %u bytes\n", ESP.getMinFreeHeap());
+TFT_eSPI tft = TFT_eSPI();
+Preferences prefs;
+
+static constexpr uint8_t MAX_IMAGES = 30;
+static constexpr int16_t HEADER_H = 34;
+static constexpr int16_t ROW_H = 37;
+
+struct CloudImage {
+  String key;
+  String name;
+  uint32_t size = 0;
+};
+
+CloudImage images[MAX_IMAGES];
+uint8_t imageCount = 0;
+int16_t selectedIndex = -1;
+String wallpaperKey;
+String statusText = "Starting...";
+bool busy = false;
+
+enum Screen : uint8_t { SCREEN_HOME, SCREEN_GALLERY, SCREEN_WALLPAPER, SCREEN_SETTINGS };
+Screen currentScreen = SCREEN_HOME;
+
+uint16_t touchCalibration[5] = { 0, 0, 0, 0, 0 };
+
+String apiBase() {
+  String value = String(VISION_API_URL);
+  while (value.endsWith("/")) value.remove(value.length() - 1);
+  return value;
+}
+
+void drawHeader(const char *title) {
+  tft.fillScreen(TFT_BLACK);
+  tft.fillRect(0, 0, 320, HEADER_H, 0x18E3);
+  tft.setTextColor(TFT_WHITE, 0x18E3);
+  tft.drawString("VANTERION", 9, 5, 2);
+  tft.setTextColor(TFT_CYAN, 0x18E3);
+  tft.drawRightString(title, 310, 8, 2);
+  tft.drawFastHLine(0, HEADER_H, 320, TFT_DARKGREY);
+}
+
+void drawButton(int16_t x, int16_t y, int16_t w, int16_t h, const char *label, uint16_t color) {
+  tft.fillRoundRect(x, y, w, h, 7, color);
+  tft.drawRoundRect(x, y, w, h, 7, TFT_WHITE);
+  tft.setTextColor(TFT_WHITE, color);
+  tft.drawCentreString(label, x + w / 2, y + (h - 16) / 2, 2);
+}
+
+void showMessage(const String &message, uint16_t color = TFT_WHITE) {
+  tft.fillRect(8, 48, 304, 30, TFT_BLACK);
+  tft.setTextColor(color, TFT_BLACK);
+  tft.drawCentreString(message, 160, 55, 2);
+}
+
+bool requestJson(const String &path, const char *method, const String &body, JsonDocument &doc) {
+  if (WiFi.status() != WL_CONNECTED) {
+    statusText = "Wi-Fi disconnected";
+    return false;
+  }
+
+  WiFiClientSecure tls;
+  // Prototype only: replace setInsecure() with certificate validation before public release.
+  tls.setInsecure();
+
+  HTTPClient http;
+  const String url = apiBase() + path;
+  if (!http.begin(tls, url)) {
+    statusText = "Could not start HTTPS";
+    return false;
+  }
+
+  http.setTimeout(12000);
+  http.addHeader("Authorization", String("Bearer ") + VISION_DEVICE_TOKEN);
+  if (method == "PUT") http.addHeader("Content-Type", "application/json");
+
+  int code = -1;
+  if (method == "GET") code = http.GET();
+  else if (method == "PUT") code = http.PUT(body);
+
+  if (code < 200 || code >= 300) {
+    statusText = "Cloud HTTP " + String(code);
+    http.end();
+    return false;
+  }
+
+  DeserializationError error = deserializeJson(doc, http.getStream());
+  http.end();
+  if (error) {
+    statusText = "Invalid Cloud response";
+    return false;
+  }
+  return true;
+}
+
+bool connectWiFi() {
+  if (String(VISION_WIFI_SSID).isEmpty()) {
+    statusText = "Set Wi-Fi in secrets.h";
+    return false;
+  }
+
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(VISION_WIFI_SSID, VISION_WIFI_PASSWORD);
+  drawHeader("CONNECTING");
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.drawCentreString("Connecting to Wi-Fi...", 160, 100, 2);
+
+  const uint32_t started = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - started < 18000) {
+    delay(250);
+    tft.fillRect(30, 135, 260, 18, TFT_BLACK);
+    tft.setTextColor(TFT_CYAN, TFT_BLACK);
+    tft.drawCentreString(String("Please wait ") + String((millis() - started) / 1000) + "s", 160, 135, 2);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    statusText = "Wi-Fi connected";
+    Serial.print("[WiFi] IP: ");
+    Serial.println(WiFi.localIP());
+    return true;
+  }
+
+  statusText = "Wi-Fi connection failed";
+  return false;
+}
+
+void loadWallpaper() {
+  JsonDocument doc;
+  if (!requestJson("/api/wallpaper", "GET", "", doc)) return;
+  wallpaperKey = doc["key"] | "";
+  prefs.begin("vision", false);
+  prefs.putString("wallpaper", wallpaperKey);
+  prefs.end();
+  statusText = wallpaperKey.isEmpty() ? "No wallpaper selected" : "Wallpaper setting loaded";
+}
+
+void fetchGallery() {
+  busy = true;
+  currentScreen = SCREEN_GALLERY;
+  drawHeader("CLOUD GALLERY");
+  showMessage("Loading images from Cloud...", TFT_CYAN);
+
+  JsonDocument doc;
+  if (!requestJson("/api/gallery", "GET", "", doc)) {
+    imageCount = 0;
+    renderGallery();
+    busy = false;
+    return;
+  }
+
+  imageCount = 0;
+  JsonArray list = doc["images"].as<JsonArray>();
+  for (JsonObject item : list) {
+    if (imageCount >= MAX_IMAGES) break;
+    const char *type = item["contentType"] | "";
+    if (strncmp(type, "image/", 6) != 0) continue;
+    images[imageCount].key = item["key"] | "";
+    images[imageCount].name = item["originalName"] | "image";
+    images[imageCount].size = item["size"] | 0;
+    imageCount++;
+  }
+  selectedIndex = imageCount ? 0 : -1;
+  statusText = "Gallery loaded: " + String(imageCount) + " images";
+  renderGallery();
+  busy = false;
+}
+
+void renderGallery() {
+  drawHeader("CLOUD GALLERY");
+  if (!imageCount) {
+    tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    tft.drawCentreString("No cloud images found", 160, 85, 2);
+    tft.drawCentreString("Upload JPG / PNG / WebP", 160, 112, 2);
+    drawButton(10, 190, 145, 38, "HOME", 0x4208);
+    drawButton(165, 190, 145, 38, "REFRESH", 0x041F);
+    return;
+  }
+
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.drawString(String(imageCount) + " images  |  Select an item", 10, 43, 1);
+  const int start = max(0, min((int)selectedIndex - 2, (int)imageCount - 5));
+  for (int row = 0; row < 5; row++) {
+    const int index = start + row;
+    if (index >= imageCount) break;
+    const int y = 60 + row * ROW_H;
+    const uint16_t bg = (index == selectedIndex) ? 0x203F : 0x1082;
+    tft.fillRoundRect(8, y, 304, 32, 5, bg);
+    tft.setTextColor(TFT_WHITE, bg);
+    String name = images[index].name;
+    if (name.length() > 31) name = name.substring(0, 28) + "...";
+    tft.drawString(name, 15, y + 8, 2);
+  }
+  drawButton(8, 250, 70, 32, "HOME", 0x4208);
+  drawButton(85, 250, 70, 32, "PREV", 0x18E3);
+  drawButton(162, 250, 70, 32, "NEXT", 0x18E3);
+  drawButton(239, 250, 73, 32, "SET", 0x03E0);
+}
+
+void renderHome() {
+  currentScreen = SCREEN_HOME;
+  drawHeader("MEDIA OS");
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.drawCentreString("VISION MEDIA CENTER", 160, 57, 2);
+  tft.setTextColor(TFT_CYAN, TFT_BLACK);
+  tft.drawCentreString(WiFi.status() == WL_CONNECTED ? "Wi-Fi: Connected" : "Wi-Fi: Offline", 160, 85, 2);
+  drawButton(25, 115, 270, 42, "CLOUD GALLERY", 0x041F);
+  drawButton(25, 166, 270, 42, "WALLPAPER", 0x4010);
+  drawButton(25, 217, 270, 42, "REFRESH CLOUD", 0x4208);
+  tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
+  tft.drawCentreString("CYD 2.8  |  240 x 320", 160, 287, 1);
+}
+
+void renderWallpaper() {
+  currentScreen = SCREEN_WALLPAPER;
+  drawHeader("WALLPAPER");
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  if (wallpaperKey.isEmpty()) {
+    tft.drawCentreString("No wallpaper selected", 160, 90, 2);
+  } else {
+    tft.drawCentreString("Cloud wallpaper selected", 160, 68, 2);
+    tft.setTextColor(TFT_CYAN, TFT_BLACK);
+    String key = wallpaperKey;
+    if (key.length() > 38) key = key.substring(0, 35) + "...";
+    tft.drawCentreString(key, 160, 105, 1);
+    tft.setTextColor(TFT_YELLOW, TFT_BLACK);
+    tft.drawCentreString("Image rendering is the next module", 160, 145, 2);
+  }
+  drawButton(25, 220, 270, 40, "BACK TO HOME", 0x4208);
+}
+
+void setSelectedWallpaper() {
+  if (selectedIndex < 0 || selectedIndex >= imageCount) return;
+  JsonDocument doc;
+  doc["key"] = images[selectedIndex].key;
+  String body;
+  serializeJson(doc, body);
+
+  JsonDocument response;
+  if (!requestJson("/api/wallpaper", "PUT", body, response)) {
+    showMessage(statusText, TFT_RED);
+    return;
+  }
+  wallpaperKey = images[selectedIndex].key;
+  prefs.begin("vision", false);
+  prefs.putString("wallpaper", wallpaperKey);
+  prefs.end();
+  statusText = "Wallpaper saved to Cloud";
+  renderGallery();
+  showMessage("Wallpaper saved!", TFT_GREEN);
+}
+
+void handleTouch() {
+  uint16_t x = 0, y = 0;
+  if (!tft.getTouch(&x, &y)) return;
+  delay(130); // simple debounce for the first hardware prototype
+
+  if (currentScreen == SCREEN_HOME) {
+    if (y >= 115 && y < 157) fetchGallery();
+    else if (y >= 166 && y < 208) renderWallpaper();
+    else if (y >= 217 && y < 259) {
+      if (WiFi.status() != WL_CONNECTED) connectWiFi();
+      loadWallpaper();
+      renderHome();
+    }
+  } else if (currentScreen == SCREEN_GALLERY) {
+    if (y >= 60 && y < 245) {
+      const int row = (y - 60) / ROW_H;
+      const int start = max(0, min((int)selectedIndex - 2, (int)imageCount - 5));
+      const int index = start + row;
+      if (index >= 0 && index < imageCount) selectedIndex = index;
+      renderGallery();
+    } else if (y >= 250 && y <= 285) {
+      if (x < 82) renderHome();
+      else if (x < 159 && selectedIndex > 0) { selectedIndex--; renderGallery(); }
+      else if (x < 236 && selectedIndex + 1 < imageCount) { selectedIndex++; renderGallery(); }
+      else if (x >= 239) setSelectedWallpaper();
+    }
+  } else if (currentScreen == SCREEN_WALLPAPER && y >= 215) {
+    renderHome();
+  }
 }
 
 void setup() {
   Serial.begin(115200);
-  delay(300);
-  printSystemStatus();
-  Serial.println("Stage 01 firmware scaffold ready.");
+  delay(250);
+  Serial.println("\n[VISION] CYD boot");
+
+  pinMode(21, OUTPUT);
+  digitalWrite(21, HIGH);
+
+  tft.init();
+  tft.setRotation(1); // landscape 320x240 UI; touch calibration follows this rotation.
+  tft.fillScreen(TFT_BLACK);
+
+  prefs.begin("vision", true);
+  const size_t savedLength = prefs.getBytesLength("touch");
+  if (savedLength == sizeof(touchCalibration)) {
+    prefs.getBytes("touch", touchCalibration, sizeof(touchCalibration));
+    prefs.end();
+  } else {
+    prefs.end();
+    drawHeader("TOUCH SETUP");
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawCentreString("Touch the calibration targets", 160, 90, 2);
+    tft.calibrateTouch(touchCalibration, TFT_MAGENTA, TFT_BLACK, 15);
+    prefs.begin("vision", false);
+    prefs.putBytes("touch", touchCalibration, sizeof(touchCalibration));
+    prefs.end();
+  }
+  tft.setTouch(touchCalibration);
+
+  prefs.begin("vision", true);
+  wallpaperKey = prefs.getString("wallpaper", "");
+  prefs.end();
+
+  renderHome();
+  connectWiFi();
+  loadWallpaper();
+  renderHome();
 }
 
 void loop() {
-  static uint32_t lastReport = 0;
-  if (millis() - lastReport >= 5000) {
-    lastReport = millis();
-    Serial.printf("[MEM] free=%u min=%u\n", ESP.getFreeHeap(), ESP.getMinFreeHeap());
+  handleTouch();
+  static uint32_t lastStatus = 0;
+  if (millis() - lastStatus > 10000) {
+    lastStatus = millis();
+    Serial.printf("[MEM] free=%u min=%u wifi=%d gallery=%u\n",
+      ESP.getFreeHeap(), ESP.getMinFreeHeap(), WiFi.status(), imageCount);
   }
-  delay(20);
+  delay(15);
 }
