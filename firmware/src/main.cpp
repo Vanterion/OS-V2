@@ -33,7 +33,7 @@ static constexpr int16_t HEADER_H = 34;
 static constexpr int16_t ROW_H = 28;
 static constexpr uint8_t SD_CS = 5;
 static constexpr uint32_t MAX_IMAGE_BYTES = 4UL * 1024UL * 1024UL;
-static constexpr uint8_t DOWNLOAD_BUFFER_SIZE = 512;
+static constexpr uint16_t DOWNLOAD_BUFFER_SIZE = 512;
 
 struct CloudImage {
   String key;
@@ -46,6 +46,7 @@ int16_t selectedIndex = -1;
 String wallpaperKey;
 String statusText = "Starting...";
 bool busy = false;
+uint8_t bootLogLine = 0;
 
 void renderGallery();
 void renderHome();
@@ -129,6 +130,95 @@ void restoreTouchBus() {
   touchSPI.begin(25, 39, 32, 33); // XPT2046 SCK, MISO, MOSI, CS
   touch.begin(touchSPI);
   touch.setRotation(1);
+}
+
+void bootLog(const String &message, uint16_t color = TFT_WHITE) {
+  Serial.println("[BOOT] " + message);
+  if (bootLogLine == 0) {
+    drawHeader("SYSTEM CHECK");
+    tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+    tft.drawString("Hardware diagnostics", 10, 42, 1);
+  }
+  const int16_t y = 62 + (bootLogLine % 7) * 23;
+  if (bootLogLine >= 7) {
+    tft.fillRect(0, 58, 320, 174, TFT_BLACK);
+    bootLogLine = 0;
+  }
+  tft.fillRect(8, y, 304, 20, TFT_BLACK);
+  tft.setTextColor(color, TFT_BLACK);
+  String line = message;
+  if (line.length() > 38) line = line.substring(0, 35) + "...";
+  tft.drawString(line, 10, y + 2, 2);
+  bootLogLine++;
+}
+
+bool runSdDiagnostics() {
+  bootLog("SD: initializing SPI bus", TFT_CYAN);
+  touchSPI.end();
+  touchSPI.begin(18, 19, 23, SD_CS); // microSD SCK, MISO, MOSI, CS
+  if (!SD.begin(SD_CS, touchSPI, 4000000)) {
+    SD.end();
+    restoreTouchBus();
+    bootLog("SD: MOUNT FAILED - check card/wiring", TFT_RED);
+    return false;
+  }
+
+  const uint8_t type = SD.cardType();
+  if (type == CARD_NONE) {
+    SD.end();
+    restoreTouchBus();
+    bootLog("SD: no card detected", TFT_RED);
+    return false;
+  }
+  const uint64_t capacityMB = SD.cardSize() / (1024ULL * 1024ULL);
+  const char *typeName = type == CARD_MMC ? "MMC" : (type == CARD_SD ? "SDSC" : "SDHC/SDXC");
+  bootLog(String("SD: detected ") + typeName + " " + String((unsigned long)capacityMB) + "MB", TFT_GREEN);
+
+  const char *testPath = "/vision_test.tmp";
+  SD.remove(testPath);
+  File testFile = SD.open(testPath, FILE_WRITE);
+  if (!testFile) {
+    SD.end();
+    restoreTouchBus();
+    bootLog("SD: WRITE TEST FAILED", TFT_RED);
+    return false;
+  }
+
+  const uint8_t testData[] = {'V','T','R','N','_','S','D','_','O','K'};
+  const size_t written = testFile.write(testData, sizeof(testData));
+  testFile.flush();
+  testFile.close();
+  if (written != sizeof(testData)) {
+    SD.remove(testPath);
+    SD.end();
+    restoreTouchBus();
+    bootLog("SD: WRITE TEST FAILED", TFT_RED);
+    return false;
+  }
+  bootLog("SD: write test passed", TFT_GREEN);
+
+  File readFile = SD.open(testPath, FILE_READ);
+  bool readOk = readFile && readFile.size() == sizeof(testData);
+  if (readOk) {
+    for (size_t i = 0; i < sizeof(testData); ++i) {
+      if (readFile.read() != testData[i]) {
+        readOk = false;
+        break;
+      }
+    }
+  }
+  if (readFile) readFile.close();
+  SD.remove(testPath);
+  SD.end();
+  restoreTouchBus();
+
+  if (!readOk) {
+    bootLog("SD: READ/VERIFY FAILED", TFT_RED);
+    return false;
+  }
+  bootLog("SD: read/verify passed", TFT_GREEN);
+  bootLog("SD: READY (filesystem mounted)", TFT_GREEN);
+  return true;
 }
 
 bool startSdBus() {
@@ -594,6 +684,11 @@ void setup() {
   touch.begin(touchSPI);
   touch.setRotation(1); // match TFT landscape rotation
   Serial.println("[TOUCH] XPT2046 initialized on GPIO 25/39/32/33");
+
+  bootLogLine = 0;
+  const bool sdReady = runSdDiagnostics();
+  if (!sdReady) statusText = "SD unavailable - cloud image cache disabled";
+  delay(1200);
 
   prefs.begin("vision", true);
   wallpaperKey = prefs.getString("wallpaper", "");
