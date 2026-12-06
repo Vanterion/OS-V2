@@ -57,15 +57,21 @@ export default {
         ? Math.min(100, Math.max(1, Math.floor(requestedLimit)))
         : 100;
       const result = await env.MEDIA_BUCKET.list({ cursor, limit });
+      const compact = url.searchParams.get("compact") === "1";
       const images = result.objects
         .filter((o) => isImage(o.httpMetadata?.contentType || ""))
-        .map((o) => ({
-          key: o.key,
-          size: o.size,
-          uploaded: o.uploaded.toISOString(),
-          contentType: o.httpMetadata?.contentType || "application/octet-stream",
-          originalName: o.customMetadata?.originalName || o.key,
-        }));
+        .map((o) => compact
+          ? {
+              key: o.key,
+              originalName: o.customMetadata?.originalName || o.key,
+            }
+          : {
+              key: o.key,
+              size: o.size,
+              uploaded: o.uploaded.toISOString(),
+              contentType: o.httpMetadata?.contentType || "application/octet-stream",
+              originalName: o.customMetadata?.originalName || o.key,
+            });
       return json({ images, cursor: result.truncated ? result.cursor : null });
     }
 
