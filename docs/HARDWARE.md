@@ -52,9 +52,9 @@ These are common ESP32-2432S028R assignments, not a guarantee for every board re
 ## Important constraints
 
 - The standard ESP32-WROOM-32 has no PSRAM. Do not allocate a full-screen RGB565 framebuffer (about 150 KiB).
-- Current Stage 03 firmware implements the home screen, Cloud Gallery metadata list, touch selection, and saving the selected wallpaper key through the Cloud API.
+- Current Stage 04 firmware implements the home screen, Cloud Gallery metadata list, touch selection, and saving the selected wallpaper key through the Cloud API.
 - Stage 04 adds baseline JPEG decoding with JPEGDEC and draws small MCU blocks directly to TFT_eSPI; no full-screen framebuffer or full-image RAM buffer is allocated.
-- To keep heap use low, the image is streamed from the Worker to a temporary `/vision.tmp` file on the CYD microSD slot in 512-byte chunks, then decoded from the card. A microSD card formatted FAT32 is therefore required for image viewing. The same VSPI bus is reconfigured between the XPT2046 touch controller and microSD; touch is inactive while the card is being read.
+- To keep heap use low, the image is streamed from the Worker to a temporary `/vision.tmp` file on the CYD microSD slot in 512-byte chunks, then decoded from the card. A microSD card formatted FAT32 is therefore required for image viewing. Firmware currently checks card mount and read/write operation at boot; it does **not** format the card. Format it as FAT32 on a computer before use and back up its contents first. The same VSPI bus is reconfigured between the XPT2046 touch controller and microSD; touch is inactive while the card is being read.
 - Current image constraints: JPEG only, baseline (not progressive), maximum 4 MiB per image. PNG/WebP are still listed by the web manager but are not rendered by the ESP32 firmware yet.
 - JPEGDEC documents a decoder footprint below about 22 KiB; firmware limits output blocks to 512 pixels to reduce the default pixel buffer. Actual heap use and stability still require a physical-board test.
 - Cloud API currently uses a prototype bearer token. A token embedded in firmware can be extracted. Replace it with per-device, revocable, short-lived credentials before public deployment.
