@@ -26,7 +26,7 @@ The firmware targets the ESP32-2432S028R CYD and includes the TFT_eSPI UI, XPT20
 - 2.8-inch 320x240 TFT + touch (exact controller and touch controller must be confirmed)
 - I2S amplifier + internal speaker
 - Bluetooth audio as a separate output mode
-- Cloudflare R2 for media objects; no SD card required
+- Cloudflare R2 for primary media storage; microSD is used as a temporary low-RAM image cache by the current JPEG renderer
 
 ## Cloud setup
 
