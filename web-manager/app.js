@@ -115,7 +115,7 @@ async function refreshFiles() {
     const data = await response.json();
     for (const file of data.files) {
       const li = document.createElement("li");
-      li.textContent = `${file.originalName} · ${(file.size / 1024).toFixed(1)} KB · ${file.contentType}`;
+      const kind = file.contentType.startsWith("audio/") || file.originalName.toLowerCase().endsWith(".mp3") ? "MUSIC" : (file.contentType.startsWith("video/") || /\\.(mjpeg|mjpg|avi)$/i.test(file.originalName) ? "VIDEO" : (file.contentType.startsWith("image/") ? "IMAGE" : "FILE"));\n      li.textContent = `${kind} · ${file.originalName} · ${(file.size / 1024).toFixed(1)} KB · ${file.contentType}`;
       list.append(li);
     }
     if (!data.files.length) list.textContent = "No files uploaded yet.";
