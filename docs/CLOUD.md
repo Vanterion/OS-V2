@@ -15,13 +15,26 @@ Create a private R2 bucket and bind it to the Worker using the binding name:
 
 ## Worker secret
 
-Set `DEVICE_API_TOKEN` as a Cloudflare Worker secret. Never commit the value or place it in browser JavaScript or firmware source.
+Set `DEVICE_API_TOKEN` as a Cloudflare Worker secret. Never commit the value or place it in browser JavaScript or firmware source. The current web manager asks the operator to enter the token at runtime; this is a prototype authentication flow, not a production user-login system.
 
 ## API starter
 
-- `GET /health` — health check.
-- `GET /api/files` — list stored objects (requires bearer token).
-- `POST /api/files?name=<filename>` — upload raw request body (requires bearer token).
-- `GET /api/files/<key>` — retrieve object (requires bearer token).
+All API routes below require `Authorization: Bearer <DEVICE_API_TOKEN>`, except the health check.
 
-This starter API is intentionally simple. Before public deployment add per-device identity, quotas, robust pagination, resumable/multipart uploads for large files, metadata persistence, and short-lived download authorization. Configure CORS for the actual manager origin before production.
+- `GET /health` — health check.
+- `GET /api/files` — list stored objects (up to 50 per request).
+- `POST /api/files?name=<filename>` — upload raw request body.
+- `GET /api/files/<key>` — retrieve an object.
+- `GET /api/gallery` — list image objects (up to 100 per request).
+- `GET /api/wallpaper` — read the selected wallpaper key.
+- `PUT /api/wallpaper` — select a stored image; JSON body: `{"key":"<object-key>"}`.
+
+The wallpaper selection is stored in R2 at `system/wallpaper.json`. Original image files remain unchanged.
+
+## Security and production work
+
+The current prototype uses a shared bearer token and permissive CORS to simplify bring-up. Do not treat CORS as authentication. Before public deployment, restrict CORS to the real manager origin, add per-device identity and short-lived authorization, quotas, robust pagination, resumable/multipart uploads for large files, metadata persistence, and short-lived download authorization. Never expose the long-lived device secret in a public website.
+
+## Device integration status
+
+The API and browser manager can upload images, list the Cloud Gallery, preview images, and save the selected wallpaper key. ESP32 firmware download/rendering is a separate implementation stage and is not yet included in the current bring-up firmware.
