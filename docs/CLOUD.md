@@ -25,7 +25,7 @@ All API routes below require `Authorization: Bearer <DEVICE_API_TOKEN>`, except 
 - `GET /api/files` — list stored objects (up to 50 per request).
 - `POST /api/files?name=<filename>` — upload raw request body.
 - `GET /api/files/<key>` — retrieve an object.
-- `GET /api/gallery` — list image objects (up to 100 per request).
+- `GET /api/gallery?limit=<1-100>` — list image objects; defaults to 100. The ESP32 requests 12 entries to reduce JSON RAM use.
 - `GET /api/wallpaper` — read the selected wallpaper key.
 - `PUT /api/wallpaper` — select a stored image; JSON body: `{"key":"<object-key>"}`.
 
