@@ -60,7 +60,7 @@ export default {
       const compact = url.searchParams.get("compact") === "1";
       const images = result.objects
         .filter((o) => compact
-          ? /^image\\/jpe?g/i.test(o.httpMetadata?.contentType || "")
+          ? /^image\/jpe?g/i.test(o.httpMetadata?.contentType || "")
           : isImage(o.httpMetadata?.contentType || ""))
         .map((o) => compact
           ? {
