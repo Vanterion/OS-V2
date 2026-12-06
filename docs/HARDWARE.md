@@ -23,7 +23,9 @@
 | TFT RESET | -1 (board reset) |
 | TFT backlight | 21 |
 
-### XPT2046 touch (separate VSPI)
+### XPT2046 touch (VSPI)
+
+### microSD cache (same VSPI pins, bus is reconfigured when switching devices)
 
 | Signal | GPIO |
 |---|---:|
@@ -32,6 +34,11 @@
 | Touch MOSI | 32 |
 | Touch CS | 33 |
 | Touch IRQ | 36 |
+
+| microSD SCLK | 18 |
+| microSD MISO | 19 |
+| microSD MOSI | 23 |
+| microSD CS | 5 |
 
 The touch controller does **not** share the TFT SPI pins on this CYD layout. Firmware initializes a separate VSPI instance for touch. Touch raw limits currently use approximate defaults (200–3850); tune them after testing on the actual panel if taps are offset.
 
@@ -48,7 +55,10 @@ These are common ESP32-2432S028R assignments, not a guarantee for every board re
 
 - The standard ESP32-WROOM-32 has no PSRAM. Do not allocate a full-screen RGB565 framebuffer (about 150 KiB).
 - Current Stage 03 firmware implements the home screen, Cloud Gallery metadata list, touch selection, and saving the selected wallpaper key through the Cloud API.
-- Actual JPEG/PNG/WebP decoding and drawing on the TFT is not yet implemented. Start with baseline JPEG and a streaming/strip decoder; do not download entire large images into RAM.
+- Stage 04 adds baseline JPEG decoding with JPEGDEC and draws small MCU blocks directly to TFT_eSPI; no full-screen framebuffer or full-image RAM buffer is allocated.
+- To keep heap use low, the image is streamed from the Worker to a temporary `/vision.tmp` file on the CYD microSD slot in 512-byte chunks, then decoded from the card. A microSD card formatted FAT32 is therefore required for image viewing. The same VSPI bus is reconfigured between the XPT2046 touch controller and microSD; touch is inactive while the card is being read.
+- Current image constraints: JPEG only, baseline (not progressive), maximum 4 MiB per image. PNG/WebP are still listed by the web manager but are not rendered by the ESP32 firmware yet.
+- JPEGDEC documents a decoder footprint below about 22 KiB; firmware limits output blocks to 512 pixels to reduce the default pixel buffer. Actual heap use and stability still require a physical-board test.
 - Cloud API currently uses a prototype bearer token. A token embedded in firmware can be extracted. Replace it with per-device, revocable, short-lived credentials before public deployment.
 - TLS certificate verification must replace the prototype's insecure TLS setting before production.
 
