@@ -120,6 +120,34 @@ export default {
       return reply({ ok: true, ...setting });
     }
 
+    if (url.pathname === "/api/media" && request.method === "GET") {
+      const type = url.searchParams.get("type") || "audio";
+      if (type !== "audio" && type !== "video") return reply({ error: "type must be audio or video" }, 400);
+      const requestedLimit = Number(url.searchParams.get("limit") || 16);
+      const limit = Number.isFinite(requestedLimit) ? Math.min(32, Math.max(1, Math.floor(requestedLimit))) : 16;
+      const result = await env.MEDIA_BUCKET.list({ limit: 1000 });
+      const allowed = type === "audio"
+        ? new Set(["audio/mpeg", "audio/mp3"])
+        : new Set(["video/mjpeg", "video/x-motion-jpeg", "image/jpeg"]);
+      const extensions = type === "audio" ? [".mp3"] : [".mjpeg", ".mjpg"];
+      const files = result.objects
+        .filter((o) => !o.key.startsWith("system/"))
+        .filter((o) => {
+          const contentType = (o.httpMetadata?.contentType || "").toLowerCase();
+          const name = (o.customMetadata?.originalName || o.key).toLowerCase();
+          return allowed.has(contentType) || extensions.some((ext) => name.endsWith(ext));
+        })
+        .slice(0, limit)
+        .map((o) => ({
+          key: o.key,
+          name: o.customMetadata?.originalName || o.key,
+          size: o.size,
+          contentType: o.httpMetadata?.contentType || "application/octet-stream",
+          uploaded: o.uploaded.toISOString(),
+        }));
+      return reply({ type, files, count: files.length, truncated: result.truncated });
+    }
+
     if (url.pathname === "/api/files" && request.method === "GET") {
       const cursor = url.searchParams.get("cursor") || undefined;
       const result = await env.MEDIA_BUCKET.list({ cursor, limit: 50 });
@@ -150,10 +178,35 @@ export default {
     if (url.pathname.startsWith("/api/files/") && request.method === "GET") {
       const key = decodeURIComponent(url.pathname.slice("/api/files/".length));
       if (!key || key.includes("..")) return reply({ error: "Invalid key" }, 400);
+      const rangeHeader = request.headers.get("range");
+      if (rangeHeader) {
+        const match = /^bytes=(\\d*)-(\\d*)$/.exec(rangeHeader.trim());
+        if (!match || (!match[1] && !match[2])) return reply({ error: "Invalid byte range" }, 416);
+        const head = await env.MEDIA_BUCKET.head(key);
+        if (!head) return reply({ error: "Not found" }, 404);
+        const size = head.size;
+        let offset = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+        let end = match[1] && match[2] ? Number(match[2]) : size - 1;
+        if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(end) || offset < 0 || offset >= size || end < offset) {
+          return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+        }
+        end = Math.min(end, size - 1);
+        const object = await env.MEDIA_BUCKET.get(key, { range: { offset, length: end - offset + 1 } });
+        if (!object) return reply({ error: "Not found" }, 404);
+        const headers = new Headers({ ...corsHeaders, ...cors });
+        object.writeHttpMetadata(headers);
+        headers.set("accept-ranges", "bytes");
+        headers.set("content-range", `bytes ${offset}-${end}/${size}`);
+        headers.set("content-length", String(end - offset + 1));
+        headers.set("etag", object.httpEtag);
+        headers.set("cache-control", "private, no-store");
+        return new Response(object.body, { status: 206, headers });
+      }
       const object = await env.MEDIA_BUCKET.get(key);
       if (!object) return reply({ error: "Not found" }, 404);
       const headers = new Headers({ ...corsHeaders, ...cors });
       object.writeHttpMetadata(headers);
+      headers.set("accept-ranges", "bytes");
       headers.set("etag", object.httpEtag);
       headers.set("cache-control", "private, no-store");
       return new Response(object.body, { headers });
