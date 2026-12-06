@@ -23,9 +23,7 @@
 | TFT RESET | -1 (board reset) |
 | TFT backlight | 21 |
 
-### XPT2046 touch (VSPI)
-
-### microSD cache (same VSPI pins, bus is reconfigured when switching devices)
+### XPT2046 touch and microSD cache (shared VSPI pins, bus is reconfigured when switching devices)
 
 | Signal | GPIO |
 |---|---:|
