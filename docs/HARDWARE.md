@@ -74,3 +74,8 @@ The CYD has limited exposed GPIO. The board also has an SD slot and audio-relate
 - The scanner uses the existing SD SPI bus setup, then restores the touch SPI bus.
 - This stage is a library/UI foundation only. MP3 decoding/output and MJPEG frame/audio playback are not implemented yet.
 - No GPIO assignments were changed for audio. Keep the known-working speaker connection unchanged while the playback backend and exact audio interface are verified.
+
+
+## Hybrid media cache
+
+Cloudflare R2 is the primary media library. The device lists media over the authenticated `/api/media` endpoint and can cache a selected file to `/media/music` or `/media/videos` on SD. Current cache limit is 25 MiB per file. This firmware stage does not yet implement MP3 or MJPEG decoding/playback. No audio wiring or GPIO changes were made.
