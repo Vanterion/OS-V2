@@ -3,17 +3,27 @@ interface Env {
   DEVICE_API_TOKEN: string;
 }
 
+const corsHeaders = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "authorization, content-type, range",
+  "access-control-max-age": "86400",
+};
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: {
+      ...corsHeaders,
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    },
   });
 }
 
 function authorized(request: Request, env: Env): boolean {
   const header = request.headers.get("authorization") || "";
-  const token = env.DEVICE_API_TOKEN;
-  return Boolean(token) && header === `Bearer ${token}`;
+  return Boolean(env.DEVICE_API_TOKEN) && header === `Bearer ${env.DEVICE_API_TOKEN}`;
 }
 
 function safeName(input: string): string {
@@ -24,6 +34,11 @@ function safeName(input: string): string {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, service: "VANTERION VISION Cloud API" });
     }
@@ -35,8 +50,11 @@ export default {
       const result = await env.MEDIA_BUCKET.list({ cursor, limit: 50 });
       return json({
         files: result.objects.map((o) => ({
-          key: o.key, size: o.size, uploaded: o.uploaded.toISOString(),
+          key: o.key,
+          size: o.size,
+          uploaded: o.uploaded.toISOString(),
           contentType: o.httpMetadata?.contentType || "application/octet-stream",
+          originalName: o.customMetadata?.originalName || o.key,
         })),
         cursor: result.truncated ? result.cursor : null,
       });
@@ -59,7 +77,7 @@ export default {
       if (!key || key.includes("..")) return json({ error: "Invalid key" }, 400);
       const object = await env.MEDIA_BUCKET.get(key);
       if (!object) return json({ error: "Not found" }, 404);
-      const headers = new Headers();
+      const headers = new Headers(corsHeaders);
       object.writeHttpMetadata(headers);
       headers.set("etag", object.httpEtag);
       headers.set("cache-control", "private, no-store");
