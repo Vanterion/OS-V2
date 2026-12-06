@@ -743,6 +743,41 @@ bool cacheSelectedMedia() {
   return complete;
 }
 
+bool scanOfflineMedia(bool video) {
+  mediaCount = 0;
+  mediaSelected = -1;
+  if (!startSdBus()) return false;
+  const String folder = video ? "/media/videos" : "/media/music";
+  File directory = SD.open(folder);
+  if (directory && directory.isDirectory()) {
+    File entry = directory.openNextFile();
+    while (entry && mediaCount < MAX_MEDIA_FILES) {
+      if (!entry.isDirectory()) {
+        String name = String(entry.name());
+        String lower = name;
+        lower.toLowerCase();
+        const bool supported = video
+          ? (lower.endsWith(".mjpeg") || lower.endsWith(".mjpg"))
+          : lower.endsWith(".mp3");
+        if (supported) {
+          mediaFiles[mediaCount].name = name;
+          mediaFiles[mediaCount].path = folder + "/" + name;
+          mediaFiles[mediaCount].key = "";
+          mediaFiles[mediaCount].size = (uint32_t)entry.size();
+          ++mediaCount;
+        }
+      }
+      entry.close();
+      entry = directory.openNextFile();
+    }
+  }
+  if (directory) directory.close();
+  SD.end();
+  restoreTouchBus();
+  mediaSelected = mediaCount ? 0 : -1;
+  return mediaCount > 0;
+}
+
 void fetchCloudMedia(bool video) {
   browsingVideo = video; mediaCount = 0; mediaSelected = -1;
   currentScreen = SCREEN_MEDIA_LIST;
@@ -751,7 +786,15 @@ void fetchCloudMedia(bool video) {
   DynamicJsonDocument doc(4096);
   const String endpoint = String("/api/media?type=") + (video ? "video" : "audio") + "&limit=16";
   if (!requestJson(endpoint, "GET", "", doc)) {
-    renderMediaList(); showMessage(statusText, TFT_RED); return;
+    const cloudError = statusText;
+    if (scanOfflineMedia(video)) {
+      renderMediaList();
+      showMessage("Offline SD library", TFT_YELLOW);
+    } else {
+      renderMediaList();
+      showMessage(cloudError, TFT_RED);
+    }
+    return;
   }
   JsonArray files = doc["files"].as<JsonArray>();
   for (JsonObject item : files) {
