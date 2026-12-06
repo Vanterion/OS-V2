@@ -300,7 +300,10 @@ void handleTouch() {
       renderHome();
     }
   } else if (currentScreen == SCREEN_GALLERY) {
-    if (y >= 50 && y < 190) {
+    if (imageCount == 0 && y >= 175 && y <= 213) {
+      if (x < 160) renderHome();
+      else fetchGallery();
+    } else if (y >= 50 && y < 194) {
       const int row = (y - 50) / ROW_H;
       const int start = max(0, min((int)selectedIndex - 2, (int)imageCount - 5));
       const int index = start + row;
