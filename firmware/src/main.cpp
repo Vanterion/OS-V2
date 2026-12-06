@@ -23,7 +23,7 @@ Preferences prefs;
 
 static constexpr uint8_t MAX_IMAGES = 30;
 static constexpr int16_t HEADER_H = 34;
-static constexpr int16_t ROW_H = 37;
+static constexpr int16_t ROW_H = 28;
 
 struct CloudImage {
   String key;
@@ -159,7 +159,7 @@ void fetchGallery() {
   drawHeader("CLOUD GALLERY");
   showMessage("Loading images from Cloud...", TFT_CYAN);
 
-  JsonDocument doc;
+  DynamicJsonDocument doc(12288);
   if (!requestJson("/api/gallery", "GET", "", doc)) {
     imageCount = 0;
     renderGallery();
@@ -190,29 +190,29 @@ void renderGallery() {
     tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     tft.drawCentreString("No cloud images found", 160, 85, 2);
     tft.drawCentreString("Upload JPG / PNG / WebP", 160, 112, 2);
-    drawButton(10, 190, 145, 38, "HOME", 0x4208);
-    drawButton(165, 190, 145, 38, "REFRESH", 0x041F);
+    drawButton(10, 175, 145, 38, "HOME", 0x4208);
+    drawButton(165, 175, 145, 38, "REFRESH", 0x041F);
     return;
   }
 
   tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  tft.drawString(String(imageCount) + " images  |  Select an item", 10, 43, 1);
+  tft.drawString(String(imageCount) + " images  |  Select an item", 10, 40, 1);
   const int start = max(0, min((int)selectedIndex - 2, (int)imageCount - 5));
   for (int row = 0; row < 5; row++) {
     const int index = start + row;
     if (index >= imageCount) break;
-    const int y = 60 + row * ROW_H;
+    const int y = 50 + row * ROW_H;
     const uint16_t bg = (index == selectedIndex) ? 0x203F : 0x1082;
     tft.fillRoundRect(8, y, 304, 32, 5, bg);
     tft.setTextColor(TFT_WHITE, bg);
     String name = images[index].name;
     if (name.length() > 31) name = name.substring(0, 28) + "...";
-    tft.drawString(name, 15, y + 8, 2);
+    tft.drawString(name, 15, y + 6, 2);
   }
-  drawButton(8, 250, 70, 32, "HOME", 0x4208);
-  drawButton(85, 250, 70, 32, "PREV", 0x18E3);
-  drawButton(162, 250, 70, 32, "NEXT", 0x18E3);
-  drawButton(239, 250, 73, 32, "SET", 0x03E0);
+  drawButton(8, 198, 70, 34, "HOME", 0x4208);
+  drawButton(85, 198, 70, 34, "PREV", 0x18E3);
+  drawButton(162, 198, 70, 34, "NEXT", 0x18E3);
+  drawButton(239, 198, 73, 34, "SET", 0x03E0);
 }
 
 void renderHome() {
@@ -222,11 +222,11 @@ void renderHome() {
   tft.drawCentreString("VISION MEDIA CENTER", 160, 57, 2);
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
   tft.drawCentreString(WiFi.status() == WL_CONNECTED ? "Wi-Fi: Connected" : "Wi-Fi: Offline", 160, 85, 2);
-  drawButton(25, 115, 270, 42, "CLOUD GALLERY", 0x041F);
-  drawButton(25, 166, 270, 42, "WALLPAPER", 0x4010);
-  drawButton(25, 217, 270, 42, "REFRESH CLOUD", 0x4208);
+  drawButton(25, 91, 270, 38, "CLOUD GALLERY", 0x041F);
+  drawButton(25, 137, 270, 38, "WALLPAPER", 0x4010);
+  drawButton(25, 183, 270, 38, "REFRESH CLOUD", 0x4208);
   tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  tft.drawCentreString("CYD 2.8  |  240 x 320", 160, 287, 1);
+  tft.drawCentreString("CYD 2.8  |  320 x 240", 160, 226, 1);
 }
 
 void renderWallpaper() {
@@ -244,12 +244,12 @@ void renderWallpaper() {
     tft.setTextColor(TFT_YELLOW, TFT_BLACK);
     tft.drawCentreString("Image rendering is the next module", 160, 145, 2);
   }
-  drawButton(25, 220, 270, 40, "BACK TO HOME", 0x4208);
+  drawButton(25, 190, 270, 38, "BACK TO HOME", 0x4208);
 }
 
 void setSelectedWallpaper() {
   if (selectedIndex < 0 || selectedIndex >= imageCount) return;
-  JsonDocument doc;
+  DynamicJsonDocument doc(1024);
   doc["key"] = images[selectedIndex].key;
   String body;
   serializeJson(doc, body);
@@ -274,27 +274,27 @@ void handleTouch() {
   delay(130); // simple debounce for the first hardware prototype
 
   if (currentScreen == SCREEN_HOME) {
-    if (y >= 115 && y < 157) fetchGallery();
-    else if (y >= 166 && y < 208) renderWallpaper();
-    else if (y >= 217 && y < 259) {
+    if (y >= 91 && y < 129) fetchGallery();
+    else if (y >= 137 && y < 175) renderWallpaper();
+    else if (y >= 183 && y < 221) {
       if (WiFi.status() != WL_CONNECTED) connectWiFi();
       loadWallpaper();
       renderHome();
     }
   } else if (currentScreen == SCREEN_GALLERY) {
-    if (y >= 60 && y < 245) {
-      const int row = (y - 60) / ROW_H;
+    if (y >= 50 && y < 190) {
+      const int row = (y - 50) / ROW_H;
       const int start = max(0, min((int)selectedIndex - 2, (int)imageCount - 5));
       const int index = start + row;
       if (index >= 0 && index < imageCount) selectedIndex = index;
       renderGallery();
-    } else if (y >= 250 && y <= 285) {
+    } else if (y >= 198 && y <= 234) {
       if (x < 82) renderHome();
       else if (x < 159 && selectedIndex > 0) { selectedIndex--; renderGallery(); }
       else if (x < 236 && selectedIndex + 1 < imageCount) { selectedIndex++; renderGallery(); }
       else if (x >= 239) setSelectedWallpaper();
     }
-  } else if (currentScreen == SCREEN_WALLPAPER && y >= 215) {
+  } else if (currentScreen == SCREEN_WALLPAPER && y >= 190) {
     renderHome();
   }
 }
