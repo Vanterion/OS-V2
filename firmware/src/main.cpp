@@ -48,7 +48,7 @@ String wallpaperKey;
 String statusText = "Starting...";
 bool busy = false;
 
-enum Screen : uint8_t { SCREEN_HOME, SCREEN_GALLERY, SCREEN_WALLPAPER, SCREEN_SETTINGS };
+enum Screen : uint8_t { SCREEN_HOME, SCREEN_GALLERY, SCREEN_WALLPAPER, SCREEN_PREVIEW, SCREEN_SETTINGS };
 Screen currentScreen = SCREEN_HOME;
 
 // Initial raw range; verify on the physical panel and tune if taps are offset.
@@ -289,7 +289,7 @@ bool renderCloudJpeg(const String &key, const char *title, int16_t top, int16_t 
     return false;
   }
 
-  jpegDecoder.setMaxOutputSize(1); // smallest MCU callback blocks
+  jpegDecoder.setMaxOutputSize(512); // 512 output pixels per callback, less RAM than the 2048 default
   if (jpegDecoder.getJPEGType() != JPEG_MODE_BASELINE) {
     jpegDecoder.close();
     SD.end();
@@ -561,10 +561,12 @@ void handleTouch() {
       else if (x < 253 && selectedIndex >= 0) {
         renderCloudJpeg(images[selectedIndex].key, "IMAGE PREVIEW", 38, 42);
         drawButton(25, 198, 270, 34, "BACK TO GALLERY", 0x4208);
-        currentScreen = SCREEN_GALLERY;
+        currentScreen = SCREEN_PREVIEW;
       }
       else if (x >= 256) setSelectedWallpaper();
     }
+  } else if (currentScreen == SCREEN_PREVIEW && y >= 198) {
+    renderGallery();
   } else if (currentScreen == SCREEN_WALLPAPER && y >= 198) {
     renderHome();
   }
