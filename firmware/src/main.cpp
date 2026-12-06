@@ -4,6 +4,8 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include <SD.h>
+#include <JPEGDEC.h>
 #include <SPI.h>
 #include <XPT2046_Touchscreen.h>
 #include <TFT_eSPI.h>
@@ -24,10 +26,14 @@ TFT_eSPI tft = TFT_eSPI();
 SPIClass touchSPI(VSPI);
 XPT2046_Touchscreen touch(33, 36);
 Preferences prefs;
+JPEGDEC jpegDecoder;
 
 static constexpr uint8_t MAX_IMAGES = 30;
 static constexpr int16_t HEADER_H = 34;
 static constexpr int16_t ROW_H = 28;
+static constexpr uint8_t SD_CS = 5;
+static constexpr uint32_t MAX_IMAGE_BYTES = 4UL * 1024UL * 1024UL;
+static constexpr uint8_t DOWNLOAD_BUFFER_SIZE = 512;
 
 struct CloudImage {
   String key;
@@ -89,6 +95,251 @@ void showMessage(const String &message, uint16_t color = TFT_WHITE) {
   tft.setTextColor(color, TFT_BLACK);
   tft.drawCentreString(message, 160, 55, 2);
 }
+
+String encodePathPart(const String &value) {
+  const char hex[] = "0123456789ABCDEF";
+  String encoded;
+  encoded.reserve(value.length() * 3);
+  for (size_t i = 0; i < value.length(); ++i) {
+    const uint8_t c = (uint8_t)value[i];
+    const bool safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+      (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
+    if (safe) encoded += (char)c;
+    else {
+      encoded += '%';
+      encoded += hex[c >> 4];
+      encoded += hex[c & 0x0F];
+    }
+  }
+  return encoded;
+}
+
+int jpegDrawBlock(JPEGDRAW *block) {
+  // JPEGDEC sends one small MCU block at a time; no full-screen sprite.
+  tft.pushImage(block->x, block->y, block->iWidth, block->iHeight, block->pPixels);
+  return 1;
+}
+
+void restoreTouchBus() {
+  touchSPI.end();
+  touchSPI.begin(25, 39, 32, 33); // XPT2046 SCK, MISO, MOSI, CS
+  touch.begin(touchSPI);
+  touch.setRotation(1);
+}
+
+bool startSdBus() {
+  touchSPI.end();
+  touchSPI.begin(18, 19, 23, SD_CS); // CYD microSD SCK, MISO, MOSI, CS
+  if (!SD.begin(SD_CS, touchSPI, 4000000)) {
+    SD.end();
+    restoreTouchBus();
+    statusText = "SD card not ready";
+    return false;
+  }
+  return true;
+}
+
+bool downloadJpegToSd(const String &key) {
+  if (WiFi.status() != WL_CONNECTED) {
+    statusText = "Wi-Fi disconnected";
+    return false;
+  }
+  if (ESP.getFreeHeap() < 42000) {
+    statusText = "Low RAM: wait and retry";
+    return false;
+  }
+
+  const String path = "/vision.tmp";
+  prefs.begin("vision", true);
+  const String cachedKey = prefs.getString("cacheKey", "");
+  prefs.end();
+  if (cachedKey == key && SD.exists(path)) {
+    statusText = "Using SD image cache";
+    return true;
+  }
+
+  SD.remove(path);
+  File output = SD.open(path, FILE_WRITE);
+  if (!output) {
+    statusText = "Cannot create SD cache file";
+    return false;
+  }
+
+  WiFiClientSecure tls;
+  // Prototype only. Production firmware must validate the Worker TLS certificate.
+  tls.setInsecure();
+  HTTPClient http;
+  const String url = apiBase() + "/api/files/" + encodePathPart(key);
+  if (!http.begin(tls, url)) {
+    output.close();
+    SD.remove(path);
+    statusText = "Cannot open image URL";
+    return false;
+  }
+
+  http.setTimeout(15000);
+  http.addHeader("Authorization", String("Bearer ") + VISION_DEVICE_TOKEN);
+  const char *headerNames[] = {"Content-Type"};
+  http.collectHeaders(headerNames, 1);
+  const int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    statusText = "Image HTTP " + String(code);
+    http.end();
+    output.close();
+    SD.remove(path);
+    return false;
+  }
+
+  const String contentType = http.header("Content-Type");
+  if (!contentType.startsWith("image/jpeg") && !contentType.startsWith("image/jpg")) {
+    statusText = "Only JPEG images are supported now";
+    http.end();
+    output.close();
+    SD.remove(path);
+    return false;
+  }
+
+  const int expectedBytes = http.getSize();
+  if (expectedBytes > (int)MAX_IMAGE_BYTES) {
+    statusText = "JPEG exceeds 4 MB limit";
+    http.end();
+    output.close();
+    SD.remove(path);
+    return false;
+  }
+
+  Stream *stream = http.getStreamPtr();
+  uint8_t buffer[DOWNLOAD_BUFFER_SIZE];
+  uint32_t received = 0;
+  uint32_t lastDataAt = millis();
+  bool writeOk = true;
+
+  while ((http.connected() || stream->available()) && received < MAX_IMAGE_BYTES) {
+    const int available = stream->available();
+    if (available > 0) {
+      const size_t count = (size_t)min(available, (int)sizeof(buffer));
+      const int readCount = stream->readBytes(buffer, count);
+      if (readCount <= 0) break;
+      if (output.write(buffer, (size_t)readCount) != (size_t)readCount) {
+        writeOk = false;
+        break;
+      }
+      received += (uint32_t)readCount;
+      lastDataAt = millis();
+    } else {
+      if (millis() - lastDataAt > 15000) break;
+      delay(1);
+    }
+  }
+
+  http.end();
+  output.flush();
+  output.close();
+
+  if (!writeOk || received == 0 || (expectedBytes >= 0 && received != (uint32_t)expectedBytes)) {
+    statusText = "Image download incomplete";
+    SD.remove(path);
+    return false;
+  }
+
+  prefs.begin("vision", false);
+  prefs.putString("cacheKey", key);
+  prefs.end();
+  statusText = "Image cached on SD";
+  return true;
+}
+
+bool renderCloudJpeg(const String &key, const char *title, int16_t top, int16_t bottom) {
+  if (key.isEmpty()) {
+    statusText = "No image selected";
+    return false;
+  }
+  drawHeader(title);
+  showMessage("Loading JPEG from Cloud...", TFT_CYAN);
+
+  if (!startSdBus()) {
+    showMessage(statusText, TFT_RED);
+    return false;
+  }
+
+  bool ok = downloadJpegToSd(key);
+  if (!ok) {
+    SD.end();
+    restoreTouchBus();
+    showMessage(statusText, TFT_RED);
+    return false;
+  }
+
+  File imageFile = SD.open("/vision.tmp", FILE_READ);
+  if (!imageFile) {
+    statusText = "Cannot read SD cache";
+    SD.end();
+    restoreTouchBus();
+    showMessage(statusText, TFT_RED);
+    return false;
+  }
+
+  const uint32_t fileBytes = imageFile.size();
+  if (!jpegDecoder.open(imageFile, jpegDrawBlock)) {
+    imageFile.close();
+    SD.end();
+    restoreTouchBus();
+    statusText = "JPEG decode open failed";
+    showMessage(statusText, TFT_RED);
+    return false;
+  }
+
+  jpegDecoder.setMaxOutputSize(1); // smallest MCU callback blocks
+  if (jpegDecoder.getJPEGType() != JPEG_MODE_BASELINE) {
+    jpegDecoder.close();
+    SD.end();
+    restoreTouchBus();
+    statusText = "Progressive JPEG not supported";
+    showMessage(statusText, TFT_RED);
+    return false;
+  }
+
+  const int imageWidth = jpegDecoder.getWidth();
+  const int imageHeight = jpegDecoder.getHeight();
+  int scaleOption = 0;
+  int scale = 1;
+  const int areaHeight = max(1, 240 - top - bottom);
+
+  if (imageWidth > 320 || imageHeight > areaHeight) {
+    if ((imageWidth / 2) <= 320 && (imageHeight / 2) <= areaHeight) {
+      scaleOption = JPEG_SCALE_HALF; scale = 2;
+    } else if ((imageWidth / 4) <= 320 && (imageHeight / 4) <= areaHeight) {
+      scaleOption = JPEG_SCALE_QUARTER; scale = 4;
+    } else {
+      scaleOption = JPEG_SCALE_EIGHTH; scale = 8;
+    }
+  }
+
+  const int scaledWidth = max(1, imageWidth / scale);
+  const int scaledHeight = max(1, imageHeight / scale);
+  const int x = (320 - scaledWidth) / 2;
+  const int y = top + (areaHeight - scaledHeight) / 2;
+
+  tft.fillRect(0, top, 320, areaHeight, TFT_BLACK);
+  const uint32_t heapBefore = ESP.getFreeHeap();
+  const bool decoded = jpegDecoder.decode(x, y, scaleOption) == 1;
+  jpegDecoder.close();
+  SD.end();
+  restoreTouchBus();
+
+  Serial.printf("[JPEG] %dx%d scale=1/%d bytes=%lu heap=%lu->%lu\n",
+    imageWidth, imageHeight, scale, (unsigned long)fileBytes,
+    (unsigned long)heapBefore, (unsigned long)ESP.getFreeHeap());
+
+  if (!decoded) {
+    statusText = "JPEG decode failed (use baseline JPEG)";
+    showMessage(statusText, TFT_RED);
+    return false;
+  }
+  statusText = "JPEG rendered";
+  return true;
+}
+
 
 bool requestJson(const String &path, const char *method, const String &body, DynamicJsonDocument &doc) {
   if (WiFi.status() != WL_CONNECTED) {
@@ -190,7 +441,7 @@ void fetchGallery() {
   for (JsonObject item : list) {
     if (imageCount >= MAX_IMAGES) break;
     const char *type = item["contentType"] | "";
-    if (strncmp(type, "image/", 6) != 0) continue;
+    if (strncmp(type, "image/jpeg", 10) != 0) continue;
     images[imageCount].key = item["key"] | "";
     images[imageCount].name = item["originalName"] | "image";
     images[imageCount].size = item["size"] | 0;
@@ -207,7 +458,7 @@ void renderGallery() {
   if (!imageCount) {
     tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
     tft.drawCentreString("No cloud images found", 160, 85, 2);
-    tft.drawCentreString("Upload JPG / PNG / WebP", 160, 112, 2);
+    tft.drawCentreString("Upload baseline JPEG images", 160, 112, 2);
     drawButton(10, 175, 145, 38, "HOME", 0x4208);
     drawButton(165, 175, 145, 38, "REFRESH", 0x041F);
     return;
@@ -227,10 +478,11 @@ void renderGallery() {
     if (name.length() > 31) name = name.substring(0, 28) + "...";
     tft.drawString(name, 15, y + 6, 2);
   }
-  drawButton(8, 198, 70, 34, "HOME", 0x4208);
-  drawButton(85, 198, 70, 34, "PREV", 0x18E3);
-  drawButton(162, 198, 70, 34, "NEXT", 0x18E3);
-  drawButton(239, 198, 73, 34, "SET", 0x03E0);
+  drawButton(4, 198, 58, 34, "HOME", 0x4208);
+  drawButton(67, 198, 58, 34, "PREV", 0x18E3);
+  drawButton(130, 198, 58, 34, "NEXT", 0x18E3);
+  drawButton(193, 198, 58, 34, "VIEW", 0x4010);
+  drawButton(256, 198, 60, 34, "SET", 0x03E0);
 }
 
 void renderHome() {
@@ -249,20 +501,14 @@ void renderHome() {
 
 void renderWallpaper() {
   currentScreen = SCREEN_WALLPAPER;
-  drawHeader("WALLPAPER");
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
   if (wallpaperKey.isEmpty()) {
+    drawHeader("WALLPAPER");
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
     tft.drawCentreString("No wallpaper selected", 160, 90, 2);
   } else {
-    tft.drawCentreString("Cloud wallpaper selected", 160, 68, 2);
-    tft.setTextColor(TFT_CYAN, TFT_BLACK);
-    String key = wallpaperKey;
-    if (key.length() > 38) key = key.substring(0, 35) + "...";
-    tft.drawCentreString(key, 160, 105, 1);
-    tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-    tft.drawCentreString("Image rendering is the next module", 160, 145, 2);
+    renderCloudJpeg(wallpaperKey, "WALLPAPER", 38, 42);
   }
-  drawButton(25, 190, 270, 38, "BACK TO HOME", 0x4208);
+  drawButton(25, 198, 270, 34, "BACK TO HOME", 0x4208);
 }
 
 void setSelectedWallpaper() {
@@ -282,8 +528,7 @@ void setSelectedWallpaper() {
   prefs.putString("wallpaper", wallpaperKey);
   prefs.end();
   statusText = "Wallpaper saved to Cloud";
-  renderGallery();
-  showMessage("Wallpaper saved!", TFT_GREEN);
+  renderWallpaper();
 }
 
 void handleTouch() {
@@ -310,12 +555,17 @@ void handleTouch() {
       if (index >= 0 && index < imageCount) selectedIndex = index;
       renderGallery();
     } else if (y >= 198 && y <= 234) {
-      if (x < 82) renderHome();
-      else if (x < 159 && selectedIndex > 0) { selectedIndex--; renderGallery(); }
-      else if (x < 236 && selectedIndex + 1 < imageCount) { selectedIndex++; renderGallery(); }
-      else if (x >= 239) setSelectedWallpaper();
+      if (x < 64) renderHome();
+      else if (x < 127 && selectedIndex > 0) { selectedIndex--; renderGallery(); }
+      else if (x < 190 && selectedIndex + 1 < imageCount) { selectedIndex++; renderGallery(); }
+      else if (x < 253 && selectedIndex >= 0) {
+        renderCloudJpeg(images[selectedIndex].key, "IMAGE PREVIEW", 38, 42);
+        drawButton(25, 198, 270, 34, "BACK TO GALLERY", 0x4208);
+        currentScreen = SCREEN_GALLERY;
+      }
+      else if (x >= 256) setSelectedWallpaper();
     }
-  } else if (currentScreen == SCREEN_WALLPAPER && y >= 190) {
+  } else if (currentScreen == SCREEN_WALLPAPER && y >= 198) {
     renderHome();
   }
 }
