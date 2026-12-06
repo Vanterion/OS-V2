@@ -16,9 +16,9 @@ A cloud-connected media player project for ESP32-WROOM-32 with a 2.8-inch 320x24
 - `web-manager/` — phone-friendly browser file manager
 - `docs/` — architecture, formats, hardware and development notes
 
-## Stage 01 status
+## Current firmware status — Stage 03
 
-Architecture and starter scaffolding. Hardware playback is **not yet validated**. No claim of MP4/MP3 playback should be made until the corresponding decoder and hardware tests pass.
+The firmware now targets the ESP32-2432S028R CYD and includes an initial TFT_eSPI screen, XPT2046 touch calibration, Wi-Fi connection, Cloud Gallery metadata listing, touch selection, and saving the selected wallpaper key through the Cloud API. This code has been committed but has **not yet been compiled or tested on physical hardware**. Actual image decoding/rendering on the TFT, MP3 playback, and video playback are not implemented yet.
 
 ## Hardware target
 
