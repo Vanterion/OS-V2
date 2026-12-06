@@ -128,7 +128,7 @@ export default {
       const result = await env.MEDIA_BUCKET.list({ limit: 1000 });
       const allowed = type === "audio"
         ? new Set(["audio/mpeg", "audio/mp3"])
-        : new Set(["video/mjpeg", "video/x-motion-jpeg", "image/jpeg"]);
+        : new Set(["video/mjpeg", "video/x-motion-jpeg"]);
       const extensions = type === "audio" ? [".mp3"] : [".mjpeg", ".mjpg"];
       const files = result.objects
         .filter((o) => !o.key.startsWith("system/"))
