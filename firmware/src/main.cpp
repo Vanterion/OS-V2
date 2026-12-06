@@ -130,7 +130,7 @@ int32_t jpegFileRead(JPEGFILE *handle, uint8_t *buffer, int32_t length) {
 int32_t jpegFileSeek(JPEGFILE *handle, int32_t position) {
   if (!handle || !handle->fHandle || position < 0) return 0;
   File *file = static_cast<File *>(handle->fHandle);
-  return file->seek((uint32_t)position, SeekSet) ? position : 0;
+  return file->seek((uint32_t)position, SeekSet) ? 1 : 0;
 }
 
 void jpegFileClose(void *handle) {
