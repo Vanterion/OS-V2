@@ -1,21 +1,28 @@
 interface Env {
   MEDIA_BUCKET: R2Bucket;
   DEVICE_API_TOKEN: string;
+  WEB_MANAGER_ORIGIN?: string;
 }
 
 const WALLPAPER_KEY = "system/wallpaper.json";
 const corsHeaders = {
-  "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
   "access-control-allow-headers": "authorization, content-type, range",
   "access-control-max-age": "86400",
 };
 
-function json(data: unknown, status = 200): Response {
+function allowedCors(request: Request, env: Env): Record<string, string> {
+  const origin = request.headers.get("origin");
+  if (!origin || !env.WEB_MANAGER_ORIGIN || origin !== env.WEB_MANAGER_ORIGIN) return {};
+  return { "access-control-allow-origin": origin, "vary": "Origin" };
+}
+
+function json(data: unknown, status = 200, cors: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       ...corsHeaders,
+      ...cors,
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
     },
@@ -39,13 +46,18 @@ function isImage(contentType: string): boolean {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const cors = allowedCors(request, env);
+    const origin = request.headers.get("origin");
+    const isAllowedOrigin = !origin || Boolean(cors["access-control-allow-origin"]);
+    const reply = (data: unknown, status = 200) => json(data, status, cors);
 
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: corsHeaders });
+      if (!isAllowedOrigin) return new Response(null, { status: 403 });
+      return new Response(null, { status: 204, headers: { ...corsHeaders, ...cors } });
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "VANTERION VISION Cloud API" });
+      return reply({ ok: true, service: "VANTERION VISION Cloud API" });
     }
 
     if (!authorized(request, env)) return json({ error: "Unauthorized" }, 401);
@@ -140,7 +152,7 @@ export default {
       if (!key || key.includes("..")) return json({ error: "Invalid key" }, 400);
       const object = await env.MEDIA_BUCKET.get(key);
       if (!object) return json({ error: "Not found" }, 404);
-      const headers = new Headers(corsHeaders);
+      const headers = new Headers({ ...corsHeaders, ...cors });
       object.writeHttpMetadata(headers);
       headers.set("etag", object.httpEtag);
       headers.set("cache-control", "private, no-store");
