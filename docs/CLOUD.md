@@ -24,7 +24,8 @@ All API routes below require `Authorization: Bearer <DEVICE_API_TOKEN>`, except 
 - `GET /health` — health check.
 - `GET /api/files` — list stored objects (up to 50 per request).
 - `POST /api/files?name=<filename>` — upload raw request body.
-- `GET /api/files/<key>` — retrieve an object.
+- `GET /api/files/<key>` — retrieve an object; supports HTTP byte-range requests for streaming clients.
+- `GET /api/media?type=audio|video&limit=16` — list MP3 or MJPEG media metadata for the device.
 - `GET /api/gallery?limit=<1-100>&compact=1` — list image objects; defaults to 100. `compact=1` returns only JPEG image keys and original names. The ESP32 requests 12 compact entries to reduce JSON and heap use.
 - `GET /api/wallpaper` — read the selected wallpaper key.
 - `PUT /api/wallpaper` — select a stored image; JSON body: `{"key":"<object-key>"}`.
@@ -40,3 +41,8 @@ Do not treat CORS as authentication. All API routes other than `/health` still r
 ## Device integration status
 
 The browser manager can upload files, list the Cloud Gallery, preview browser-supported images, and save a selected wallpaper key. The CYD firmware can fetch and render baseline JPEG files from R2 using the SD card as a temporary cache. It does not render PNG/WebP or play audio/video yet. The firmware's TLS certificate verification is currently disabled for prototype bring-up and must be fixed before production. Do not deploy this firmware for untrusted networks until certificate validation is enabled.
+
+
+## Hybrid media mode
+
+The CYD requests media metadata from `GET /api/media` and downloads a selected item from the existing authenticated file endpoint. The Worker supports byte-range responses (`206 Partial Content`) so a future streaming decoder can request portions of a file. The current firmware stage implements cloud listing and SD offline caching (up to 25 MiB per selected file); it does not yet decode or play MP3/MJPEG. Browser uploads continue to use `POST /api/files?name=<filename>` through the Web Manager.
