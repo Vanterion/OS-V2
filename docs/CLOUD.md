@@ -15,7 +15,7 @@ Create a private R2 bucket and bind it to the Worker using the binding name:
 
 ## Worker secret
 
-Set `DEVICE_API_TOKEN` as a Cloudflare Worker secret. Never commit the value or place it in browser JavaScript or firmware source. The current web manager asks the operator to enter the token at runtime; this is a prototype authentication flow, not a production user-login system.
+Set `DEVICE_API_TOKEN` as a Cloudflare Worker secret. Never commit the value or place it in browser JavaScript or firmware source. The current web manager asks the operator to enter the token at runtime; this is a prototype authentication flow, not a production user-login system. Do not use a privileged long-lived token on a public website.
 
 ## API starter
 
@@ -37,4 +37,4 @@ The current prototype uses a shared bearer token and permissive CORS to simplify
 
 ## Device integration status
 
-The API and browser manager can upload images, list the Cloud Gallery, preview images, and save the selected wallpaper key. ESP32 firmware download/rendering is a separate implementation stage and is not yet included in the current bring-up firmware.
+The browser manager can upload files, list the Cloud Gallery, preview browser-supported images, and save a selected wallpaper key. The CYD firmware can fetch and render baseline JPEG files from R2 using the SD card as a temporary cache. It does not render PNG/WebP or play audio/video yet. The firmware's TLS certificate verification is currently disabled for prototype bring-up and must be fixed before production.
