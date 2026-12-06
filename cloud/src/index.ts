@@ -59,7 +59,9 @@ export default {
       const result = await env.MEDIA_BUCKET.list({ cursor, limit });
       const compact = url.searchParams.get("compact") === "1";
       const images = result.objects
-        .filter((o) => isImage(o.httpMetadata?.contentType || ""))
+        .filter((o) => compact
+          ? /^image\\/jpe?g/i.test(o.httpMetadata?.contentType || "")
+          : isImage(o.httpMetadata?.contentType || ""))
         .map((o) => compact
           ? {
               key: o.key,
