@@ -4,6 +4,8 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include <SPI.h>
+#include <XPT2046_Touchscreen.h>
 #include <TFT_eSPI.h>
 #include <string.h>
 #if __has_include("secrets.h")
@@ -19,6 +21,8 @@
 // TFT_eSPI pin/controller setup is supplied in platformio.ini build_flags.
 
 TFT_eSPI tft = TFT_eSPI();
+SPIClass touchSPI(VSPI);
+XPT2046_Touchscreen touch(33, 36);
 Preferences prefs;
 
 static constexpr uint8_t MAX_IMAGES = 30;
@@ -41,7 +45,21 @@ bool busy = false;
 enum Screen : uint8_t { SCREEN_HOME, SCREEN_GALLERY, SCREEN_WALLPAPER, SCREEN_SETTINGS };
 Screen currentScreen = SCREEN_HOME;
 
-uint16_t touchCalibration[5] = { 0, 0, 0, 0, 0 };
+// Initial raw range; verify on the physical panel and tune if taps are offset.
+static constexpr int TOUCH_X_MIN = 200;
+static constexpr int TOUCH_X_MAX = 3850;
+static constexpr int TOUCH_Y_MIN = 200;
+static constexpr int TOUCH_Y_MAX = 3850;
+
+bool readTouch(uint16_t &screenX, uint16_t &screenY) {
+  if (!touch.touched()) return false;
+  const TS_Point point = touch.getPoint();
+  int x = map(point.x, TOUCH_X_MIN, TOUCH_X_MAX, 0, 319);
+  int y = map(point.y, TOUCH_Y_MIN, TOUCH_Y_MAX, 0, 239);
+  screenX = (uint16_t)constrain(x, 0, 319);
+  screenY = (uint16_t)constrain(y, 0, 239);
+  return true;
+}
 
 String apiBase() {
   String value = String(VISION_API_URL);
@@ -270,7 +288,7 @@ void setSelectedWallpaper() {
 
 void handleTouch() {
   uint16_t x = 0, y = 0;
-  if (!tft.getTouch(&x, &y)) return;
+  if (!readTouch(x, y)) return;
   delay(130); // simple debounce for the first hardware prototype
 
   if (currentScreen == SCREEN_HOME) {
@@ -311,22 +329,11 @@ void setup() {
   tft.setRotation(1); // landscape 320x240 UI; touch calibration follows this rotation.
   tft.fillScreen(TFT_BLACK);
 
-  prefs.begin("vision", true);
-  const size_t savedLength = prefs.getBytesLength("touch");
-  if (savedLength == sizeof(touchCalibration)) {
-    prefs.getBytes("touch", touchCalibration, sizeof(touchCalibration));
-    prefs.end();
-  } else {
-    prefs.end();
-    drawHeader("TOUCH SETUP");
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawCentreString("Touch the calibration targets", 160, 90, 2);
-    tft.calibrateTouch(touchCalibration, TFT_MAGENTA, TFT_BLACK, 15);
-    prefs.begin("vision", false);
-    prefs.putBytes("touch", touchCalibration, sizeof(touchCalibration));
-    prefs.end();
-  }
-  tft.setTouch(touchCalibration);
+  // CYD XPT2046 uses a dedicated VSPI pin set, separate from TFT_eSPI.
+  touchSPI.begin(25, 39, 32, 33); // SCK, MISO, MOSI, CS
+  touch.begin(touchSPI);
+  touch.setRotation(1); // match TFT landscape rotation
+  Serial.println("[TOUCH] XPT2046 initialized on GPIO 25/39/32/33");
 
   prefs.begin("vision", true);
   wallpaperKey = prefs.getString("wallpaper", "");
