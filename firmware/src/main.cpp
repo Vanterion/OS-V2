@@ -48,12 +48,22 @@ String statusText = "Starting...";
 bool busy = false;
 uint8_t bootLogLine = 0;
 
+static constexpr uint8_t MAX_MEDIA_FILES = 16;
+struct MediaEntry { String name; String path; uint32_t size; };
+MediaEntry mediaFiles[MAX_MEDIA_FILES];
+uint8_t mediaCount = 0;
+int8_t mediaSelected = -1;
+bool browsingVideo = false;
+
+
 void renderGallery();
 void renderHome();
 void renderWallpaper();
 void setSelectedWallpaper();
+void renderMediaHome();
+void scanMediaFiles(bool video);
 
-enum Screen : uint8_t { SCREEN_HOME, SCREEN_GALLERY, SCREEN_WALLPAPER, SCREEN_PREVIEW, SCREEN_SETTINGS };
+enum Screen : uint8_t { SCREEN_HOME, SCREEN_GALLERY, SCREEN_WALLPAPER, SCREEN_PREVIEW, SCREEN_SETTINGS, SCREEN_MEDIA, SCREEN_MEDIA_LIST };
 Screen currentScreen = SCREEN_HOME;
 
 // Initial raw range; verify on the physical panel and tune if taps are offset.
@@ -624,6 +634,91 @@ void renderGallery() {
   drawButton(256, 198, 60, 34, "SET", 0x03E0);
 }
 
+
+bool hasMediaExtension(const String &name, bool video) {
+  String lower = name;
+  lower.toLowerCase();
+  if (video) return lower.endsWith(".mjpeg") || lower.endsWith(".mjpg") || lower.endsWith(".avi");
+  return lower.endsWith(".mp3");
+}
+
+void renderMediaList() {
+  drawHeader(browsingVideo ? "VIDEO LIBRARY" : "MUSIC LIBRARY");
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.drawString(String(mediaCount) + " files on SD card", 10, 39, 1);
+  if (!mediaCount) {
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawCentreString(browsingVideo ? "No video files found" : "No MP3 files found", 160, 88, 2);
+    tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
+    tft.drawCentreString(browsingVideo ? "Put MJPEG files in /Videos" : "Put MP3 files in /Music", 160, 112, 1);
+  } else {
+    const int start = max(0, min((int)mediaSelected - 2, (int)mediaCount - 5));
+    for (int row = 0; row < 5; ++row) {
+      const int index = start + row;
+      if (index >= mediaCount) break;
+      const int y = 51 + row * 27;
+      const uint16_t bg = index == mediaSelected ? 0x203F : 0x1082;
+      tft.fillRoundRect(7, y, 306, 24, 5, bg);
+      tft.setTextColor(TFT_WHITE, bg);
+      String label = mediaFiles[index].name;
+      if (label.length() > 31) label = label.substring(0, 28) + "...";
+      tft.drawString(label, 13, y + 4, 2);
+    }
+  }
+  drawButton(4, 198, 72, 34, "BACK", 0x4208);
+  drawButton(82, 198, 72, 34, "PREV", 0x18E3);
+  drawButton(160, 198, 72, 34, "NEXT", 0x18E3);
+  drawButton(238, 198, 78, 34, "OPEN", 0x041F);
+}
+
+void scanMediaFiles(bool video) {
+  browsingVideo = video;
+  mediaCount = 0;
+  mediaSelected = -1;
+  currentScreen = SCREEN_MEDIA_LIST;
+  drawHeader(video ? "VIDEO LIBRARY" : "MUSIC LIBRARY");
+  showMessage("Scanning SD card...", TFT_CYAN);
+
+  if (!startSdBus()) {
+    renderMediaList();
+    showMessage("SD card unavailable", TFT_RED);
+    return;
+  }
+
+  const char *folder = video ? "/Videos" : "/Music";
+  if (!SD.exists(folder)) SD.mkdir(folder);
+  File directory = SD.open(folder);
+  if (directory && directory.isDirectory()) {
+    File entry = directory.openNextFile();
+    while (entry && mediaCount < MAX_MEDIA_FILES) {
+      if (!entry.isDirectory() && hasMediaExtension(String(entry.name()), video)) {
+        mediaFiles[mediaCount].name = String(entry.name());
+        mediaFiles[mediaCount].path = String(folder) + "/" + String(entry.name());
+        mediaFiles[mediaCount].size = (uint32_t)entry.size();
+        ++mediaCount;
+      }
+      entry.close();
+      entry = directory.openNextFile();
+    }
+  }
+  if (directory) directory.close();
+  SD.end();
+  restoreTouchBus();
+
+  if (mediaCount) mediaSelected = 0;
+  renderMediaList();
+}
+
+void renderMediaHome() {
+  currentScreen = SCREEN_MEDIA;
+  drawHeader("MEDIA CENTER");
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.drawCentreString("LOCAL MEDIA LIBRARY", 160, 54, 2);
+  drawButton(25, 82, 270, 38, "MUSIC  /  MP3", 0x041F);
+  drawButton(25, 130, 270, 38, "VIDEO  /  MJPEG", 0x4010);
+  drawButton(25, 184, 270, 36, "BACK TO HOME", 0x4208);
+}
+
 void renderHome() {
   currentScreen = SCREEN_HOME;
   drawHeader("MEDIA OS");
@@ -631,11 +726,10 @@ void renderHome() {
   tft.drawCentreString("VISION MEDIA CENTER", 160, 57, 2);
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
   tft.drawCentreString(WiFi.status() == WL_CONNECTED ? "Wi-Fi: Connected" : "Wi-Fi: Offline", 160, 76, 2);
-  drawButton(25, 96, 270, 36, "CLOUD GALLERY", 0x041F);
-  drawButton(25, 141, 270, 36, "WALLPAPER", 0x4010);
-  drawButton(25, 186, 270, 36, "REFRESH CLOUD", 0x4208);
-  tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  tft.drawCentreString("CYD 2.8  |  320 x 240", 160, 226, 1);
+  drawButton(25, 88, 270, 30, "CLOUD GALLERY", 0x041F);
+  drawButton(25, 124, 270, 30, "MEDIA CENTER", 0x780F);
+  drawButton(25, 160, 270, 30, "WALLPAPER", 0x4010);
+  drawButton(25, 196, 270, 30, "REFRESH CLOUD", 0x4208);
 }
 
 void renderWallpaper() {
@@ -676,12 +770,32 @@ void handleTouch() {
   delay(130); // simple debounce for the first hardware prototype
 
   if (currentScreen == SCREEN_HOME) {
-    if (y >= 96 && y < 132) fetchGallery();
-    else if (y >= 141 && y < 177) renderWallpaper();
-    else if (y >= 186 && y < 222) {
+    if (y >= 88 && y < 118) fetchGallery();
+    else if (y >= 124 && y < 154) renderMediaHome();
+    else if (y >= 160 && y < 190) renderWallpaper();
+    else if (y >= 196 && y < 226) {
       if (WiFi.status() != WL_CONNECTED) connectWiFi();
       loadWallpaper();
       renderHome();
+    }
+  } else if (currentScreen == SCREEN_MEDIA) {
+    if (y >= 82 && y < 120) scanMediaFiles(false);
+    else if (y >= 130 && y < 168) scanMediaFiles(true);
+    else if (y >= 184 && y < 222) renderHome();
+  } else if (currentScreen == SCREEN_MEDIA_LIST) {
+    if (y >= 51 && y < 186 && mediaCount) {
+      const int row = (y - 51) / 27;
+      const int start = max(0, min((int)mediaSelected - 2, (int)mediaCount - 5));
+      const int index = start + row;
+      if (index >= 0 && index < mediaCount) mediaSelected = index;
+      renderMediaList();
+    } else if (y >= 198 && y <= 234) {
+      if (x < 78) renderMediaHome();
+      else if (x < 156 && mediaSelected > 0) { --mediaSelected; renderMediaList(); }
+      else if (x < 234 && mediaSelected + 1 < mediaCount) { ++mediaSelected; renderMediaList(); }
+      else if (x >= 238 && mediaSelected >= 0) {
+        showMessage(browsingVideo ? "MJPEG playback engine: next stage" : "MP3 playback engine: next stage", TFT_YELLOW);
+      }
     }
   } else if (currentScreen == SCREEN_GALLERY) {
     if (imageCount == 0 && y >= 175 && y <= 213) {
