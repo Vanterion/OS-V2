@@ -28,7 +28,7 @@ XPT2046_Touchscreen touch(33, 36);
 Preferences prefs;
 JPEGDEC jpegDecoder;
 
-static constexpr uint8_t MAX_IMAGES = 30;
+static constexpr uint8_t MAX_IMAGES = 12;
 static constexpr int16_t HEADER_H = 34;
 static constexpr int16_t ROW_H = 28;
 static constexpr uint8_t SD_CS = 5;
@@ -47,6 +47,11 @@ int16_t selectedIndex = -1;
 String wallpaperKey;
 String statusText = "Starting...";
 bool busy = false;
+
+void renderGallery();
+void renderHome();
+void renderWallpaper();
+void setSelectedWallpaper();
 
 enum Screen : uint8_t { SCREEN_HOME, SCREEN_GALLERY, SCREEN_WALLPAPER, SCREEN_PREVIEW, SCREEN_SETTINGS };
 Screen currentScreen = SCREEN_HOME;
@@ -144,7 +149,7 @@ bool downloadJpegToSd(const String &key) {
     statusText = "Wi-Fi disconnected";
     return false;
   }
-  if (ESP.getFreeHeap() < 42000) {
+  if (ESP.getFreeHeap() < 60000) {
     statusText = "Low RAM: wait and retry";
     return false;
   }
@@ -413,7 +418,7 @@ bool connectWiFi() {
 }
 
 void loadWallpaper() {
-  DynamicJsonDocument doc(12288);
+  DynamicJsonDocument doc(512);
   if (!requestJson("/api/wallpaper", "GET", "", doc)) return;
   wallpaperKey = doc["key"] | "";
   prefs.begin("vision", false);
@@ -428,8 +433,8 @@ void fetchGallery() {
   drawHeader("CLOUD GALLERY");
   showMessage("Loading images from Cloud...", TFT_CYAN);
 
-  DynamicJsonDocument doc(12288);
-  if (!requestJson("/api/gallery", "GET", "", doc)) {
+  DynamicJsonDocument doc(4096);
+  if (!requestJson("/api/gallery?limit=12", "GET", "", doc)) {
     imageCount = 0;
     renderGallery();
     busy = false;
@@ -472,11 +477,11 @@ void renderGallery() {
     if (index >= imageCount) break;
     const int y = 50 + row * ROW_H;
     const uint16_t bg = (index == selectedIndex) ? 0x203F : 0x1082;
-    tft.fillRoundRect(8, y, 304, 32, 5, bg);
+    tft.fillRoundRect(8, y, 304, 25, 5, bg);
     tft.setTextColor(TFT_WHITE, bg);
     String name = images[index].name;
     if (name.length() > 31) name = name.substring(0, 28) + "...";
-    tft.drawString(name, 15, y + 6, 2);
+    tft.drawString(name, 15, y + 4, 2);
   }
   drawButton(4, 198, 58, 34, "HOME", 0x4208);
   drawButton(67, 198, 58, 34, "PREV", 0x18E3);
