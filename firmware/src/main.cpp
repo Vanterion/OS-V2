@@ -303,7 +303,8 @@ bool downloadJpegToSd(const String &key) {
     return false;
   }
 
-  const String contentType = http.header("Content-Type");
+  String contentType = http.header("Content-Type");
+  contentType.toLowerCase();
   if (!contentType.startsWith("image/jpeg") && !contentType.startsWith("image/jpg")) {
     statusText = "Only JPEG images are supported now";
     http.end();
@@ -313,7 +314,7 @@ bool downloadJpegToSd(const String &key) {
   }
 
   const int expectedBytes = http.getSize();
-  if (expectedBytes > (int)MAX_IMAGE_BYTES) {
+  if (expectedBytes == 0 || expectedBytes > (int)MAX_IMAGE_BYTES) {
     statusText = "JPEG exceeds 4 MB limit";
     http.end();
     output.close();
@@ -327,7 +328,8 @@ bool downloadJpegToSd(const String &key) {
   uint32_t lastDataAt = millis();
   bool writeOk = true;
 
-  while ((http.connected() || stream->available()) && received < MAX_IMAGE_BYTES) {
+  while ((http.connected() || stream->available()) && received < MAX_IMAGE_BYTES &&
+         (expectedBytes < 0 || received < (uint32_t)expectedBytes)) {
     const int available = stream->available();
     if (available > 0) {
       const size_t count = (size_t)min(available, (int)sizeof(buffer));
@@ -405,6 +407,7 @@ bool renderCloudJpeg(const String &key, const char *title, int16_t top, int16_t 
   jpegDecoder.setMaxOutputSize(512); // 512 output pixels per callback, less RAM than the 2048 default
   if (jpegDecoder.getJPEGType() != JPEG_MODE_BASELINE) {
     jpegDecoder.close();
+    imageFile.close();
     SD.end();
     restoreTouchBus();
     statusText = "Progressive JPEG not supported";
@@ -441,6 +444,7 @@ bool renderCloudJpeg(const String &key, const char *title, int16_t top, int16_t 
   const bool decoded = jpegDecoder.decode(x, y, scaleOption) == 1;
   tft.setSwapBytes(oldSwapBytes);
   jpegDecoder.close();
+  imageFile.close();
   SD.end();
   restoreTouchBus();
 
@@ -610,10 +614,10 @@ void renderHome() {
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.drawCentreString("VISION MEDIA CENTER", 160, 57, 2);
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
-  tft.drawCentreString(WiFi.status() == WL_CONNECTED ? "Wi-Fi: Connected" : "Wi-Fi: Offline", 160, 85, 2);
-  drawButton(25, 91, 270, 38, "CLOUD GALLERY", 0x041F);
-  drawButton(25, 137, 270, 38, "WALLPAPER", 0x4010);
-  drawButton(25, 183, 270, 38, "REFRESH CLOUD", 0x4208);
+  tft.drawCentreString(WiFi.status() == WL_CONNECTED ? "Wi-Fi: Connected" : "Wi-Fi: Offline", 160, 76, 2);
+  drawButton(25, 96, 270, 36, "CLOUD GALLERY", 0x041F);
+  drawButton(25, 141, 270, 36, "WALLPAPER", 0x4010);
+  drawButton(25, 186, 270, 36, "REFRESH CLOUD", 0x4208);
   tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
   tft.drawCentreString("CYD 2.8  |  320 x 240", 160, 226, 1);
 }
@@ -656,9 +660,9 @@ void handleTouch() {
   delay(130); // simple debounce for the first hardware prototype
 
   if (currentScreen == SCREEN_HOME) {
-    if (y >= 91 && y < 129) fetchGallery();
-    else if (y >= 137 && y < 175) renderWallpaper();
-    else if (y >= 183 && y < 221) {
+    if (y >= 96 && y < 132) fetchGallery();
+    else if (y >= 141 && y < 177) renderWallpaper();
+    else if (y >= 186 && y < 222) {
       if (WiFi.status() != WL_CONNECTED) connectWiFi();
       loadWallpaper();
       renderHome();
