@@ -790,7 +790,7 @@ void fetchCloudMedia(bool video) {
   DynamicJsonDocument doc(4096);
   const String endpoint = String("/api/media?type=") + (video ? "video" : "audio") + "&limit=16";
   if (!requestJson(endpoint, "GET", "", doc)) {
-    const cloudError = statusText;
+    const String cloudError = statusText;
     if (scanOfflineMedia(video)) {
       renderMediaList();
       showMessage("Offline SD library", TFT_YELLOW);
