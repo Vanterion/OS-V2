@@ -60,7 +60,7 @@ export default {
       return reply({ ok: true, service: "VANTERION VISION Cloud API" });
     }
 
-    if (!authorized(request, env)) return json({ error: "Unauthorized" }, 401);
+    if (!authorized(request, env)) return reply({ error: "Unauthorized" }, 401);
 
     if (url.pathname === "/api/gallery" && request.method === "GET") {
       const cursor = url.searchParams.get("cursor") || undefined;
@@ -86,16 +86,16 @@ export default {
               contentType: o.httpMetadata?.contentType || "application/octet-stream",
               originalName: o.customMetadata?.originalName || o.key,
             });
-      return json({ images, cursor: result.truncated ? result.cursor : null });
+      return reply({ images, cursor: result.truncated ? result.cursor : null });
     }
 
     if (url.pathname === "/api/wallpaper" && request.method === "GET") {
       const object = await env.MEDIA_BUCKET.get(WALLPAPER_KEY);
-      if (!object) return json({ key: null });
+      if (!object) return reply({ key: null });
       try {
-        return json(await object.json<{ key: string; updatedAt?: string }>());
+        return reply(await object.json<{ key: string; updatedAt?: string }>());
       } catch {
-        return json({ error: "Wallpaper setting is invalid" }, 500);
+        return reply({ error: "Wallpaper setting is invalid" }, 500);
       }
     }
 
@@ -104,26 +104,26 @@ export default {
       try {
         body = await request.json() as { key?: unknown };
       } catch {
-        return json({ error: "Expected JSON body" }, 400);
+        return reply({ error: "Expected JSON body" }, 400);
       }
       if (typeof body.key !== "string" || !body.key || body.key.includes("..") || body.key.startsWith("system/")) {
-        return json({ error: "Invalid image key" }, 400);
+        return reply({ error: "Invalid image key" }, 400);
       }
       const image = await env.MEDIA_BUCKET.head(body.key);
       if (!image || !isImage(image.httpMetadata?.contentType || "")) {
-        return json({ error: "Image not found or unsupported" }, 404);
+        return reply({ error: "Image not found or unsupported" }, 404);
       }
       const setting = { key: body.key, updatedAt: new Date().toISOString() };
       await env.MEDIA_BUCKET.put(WALLPAPER_KEY, JSON.stringify(setting), {
         httpMetadata: { contentType: "application/json; charset=utf-8" },
       });
-      return json({ ok: true, ...setting });
+      return reply({ ok: true, ...setting });
     }
 
     if (url.pathname === "/api/files" && request.method === "GET") {
       const cursor = url.searchParams.get("cursor") || undefined;
       const result = await env.MEDIA_BUCKET.list({ cursor, limit: 50 });
-      return json({
+      return reply({
         files: result.objects.map((o) => ({
           key: o.key,
           size: o.size,
@@ -137,21 +137,21 @@ export default {
 
     if (url.pathname === "/api/files" && request.method === "POST") {
       const name = safeName(url.searchParams.get("name") || "upload.bin");
-      if (!request.body) return json({ error: "Missing file body" }, 400);
+      if (!request.body) return reply({ error: "Missing file body" }, 400);
       const key = `${crypto.randomUUID()}-${name}`;
       const contentType = request.headers.get("content-type") || "application/octet-stream";
       await env.MEDIA_BUCKET.put(key, request.body, {
         httpMetadata: { contentType },
         customMetadata: { originalName: name },
       });
-      return json({ ok: true, key, name, contentType }, 201);
+      return reply({ ok: true, key, name, contentType }, 201);
     }
 
     if (url.pathname.startsWith("/api/files/") && request.method === "GET") {
       const key = decodeURIComponent(url.pathname.slice("/api/files/".length));
-      if (!key || key.includes("..")) return json({ error: "Invalid key" }, 400);
+      if (!key || key.includes("..")) return reply({ error: "Invalid key" }, 400);
       const object = await env.MEDIA_BUCKET.get(key);
-      if (!object) return json({ error: "Not found" }, 404);
+      if (!object) return reply({ error: "Not found" }, 404);
       const headers = new Headers({ ...corsHeaders, ...cors });
       object.writeHttpMetadata(headers);
       headers.set("etag", object.httpEtag);
@@ -159,6 +159,6 @@ export default {
       return new Response(object.body, { headers });
     }
 
-    return json({ error: "Not found" }, 404);
+    return reply({ error: "Not found" }, 404);
   },
 };
