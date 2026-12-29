@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#090b10">
+  <meta name="theme-color" content="#0b0e0b">
+  <meta name="description" content="Read-only remote settings preview for VANTERION OS.">
   <title>VANTERION OS — Settings</title>
   <link rel="stylesheet" href="settings.css">
 </head>
@@ -20,17 +21,17 @@
         <a href="#network">Network</a>
         <a href="#device">Device</a>
       </nav>
-      <div class="sidebar-bottom"><span class="secure-dot"></span> Protected by Cloudflare Access</div>
+      <div class="sidebar-bottom">ACCESS POLICY MUST BE VERIFIED</div>
     </aside>
     <main class="main">
       <header class="topbar"><div><p class="eyebrow">REMOTE CONTROL</p><h1>OS Settings</h1></div><a class="back-link" href="index.html">Cloud Manager ↗</a></header>
       <section class="welcome" id="overview">
-        <div><p class="eyebrow">DEVICE CONTROL CENTER</p><h2>Manage your VANTERION device.</h2><p>Configure system preferences remotely. Changes apply when the device is connected.</p></div>
-        <div class="device-state"><span id="stateDot" class="state-dot"></span><div><b id="deviceState">Checking device…</b><small id="deviceDetail">Waiting for secure device status</small></div></div>
+        <div><p class="eyebrow">DEVICE CONTROL CENTER</p><h2>Manage your VANTERION device.</h2><p>Read-only preview. Settings remain disabled until the authenticated API and device command acknowledgements are implemented.</p></div>
+        <div class="device-state" role="status" aria-live="polite"><span id="stateDot" class="state-dot"></span><div><b id="deviceState">Checking device…</b><small id="deviceDetail">Waiting for secure device status</small></div></div>
       </section>
-      <div class="notice" id="notice" role="status">Settings controls will unlock when the OS Settings API is connected.</div>
+      <div class="notice" id="notice" role="status">Read-only preview. Controls stay disabled until the authenticated command API and firmware acknowledgement flow are tested.</div>
       <section class="section" id="system">
-        <div class="section-heading"><div><p class="eyebrow">01 / CORE</p><h2>System</h2></div><span class="tag">DEVICE</span></div>
+        <div class="section-heading"><div><p class="eyebrow">01 / CORE</p><h2>System</h2></div></div>
         <div class="card">
           <label for="deviceName">Device name</label><input id="deviceName" value="VANTERION" maxlength="24" disabled>
           <p class="hint">Name shown on the OS home screen.</p>
@@ -38,7 +39,7 @@
         </div>
       </section>
       <section class="section" id="display">
-        <div class="section-heading"><div><p class="eyebrow">02 / VISUAL</p><h2>Display</h2></div><span class="tag">SCREEN</span></div>
+        <div class="section-heading"><div><p class="eyebrow">02 / VISUAL</p><h2>Display</h2></div></div>
         <div class="card">
           <div class="setting-row"><div><label for="brightness">Brightness</label><p class="hint">Screen brightness level</p></div><output id="brightnessValue">70%</output></div>
           <input id="brightness" type="range" min="10" max="100" value="70" disabled>
@@ -48,7 +49,7 @@
         </div>
       </section>
       <section class="section" id="audio">
-        <div class="section-heading"><div><p class="eyebrow">03 / SOUND</p><h2>Audio</h2></div><span class="tag">SPEAKER</span></div>
+        <div class="section-heading"><div><p class="eyebrow">03 / SOUND</p><h2>Audio</h2></div></div>
         <div class="card">
           <div class="setting-row"><div><label for="volume">Output volume</label><p class="hint">On-device speaker level</p></div><output id="volumeValue">65%</output></div>
           <input id="volume" type="range" min="0" max="100" value="65" disabled>
@@ -56,16 +57,16 @@
         </div>
       </section>
       <section class="section" id="network">
-        <div class="section-heading"><div><p class="eyebrow">04 / CONNECTIVITY</p><h2>Network</h2></div><span class="tag">WI-FI</span></div>
+        <div class="section-heading"><div><p class="eyebrow">04 / CONNECTIVITY</p><h2>Network</h2></div></div>
         <div class="card info-grid"><div><small>Connection</small><b id="wifiState">Not connected</b></div><div><small>IP address</small><b id="ipAddress">—</b></div><div><small>Cloud API</small><b id="apiState">Waiting</b></div></div>
       </section>
       <section class="section" id="device">
-        <div class="section-heading"><div><p class="eyebrow">05 / HARDWARE</p><h2>Device</h2></div><span class="tag">ESP32</span></div>
+        <div class="section-heading"><div><p class="eyebrow">05 / HARDWARE</p><h2>Device</h2></div></div>
         <div class="card info-grid"><div><small>Model</small><b>ESP32-2432S028R</b></div><div><small>Firmware</small><b id="firmwareVersion">—</b></div><div><small>Last seen</small><b id="lastSeen">—</b></div></div>
       </section>
       <footer>VANTERION OS <span>SECURE REMOTE SETTINGS</span></footer>
     </main>
   </div>
-  <script src="settings.js"></script>
+  <script src="settings.js" defer></script>
 </body>
 </html>
