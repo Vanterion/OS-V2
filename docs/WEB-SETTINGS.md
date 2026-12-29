@@ -2,13 +2,13 @@
 
 ## Current stage
 
-The responsive Settings interface is available at `/settings.html` in the Web Manager. Cloudflare Access protects the Web Manager and allows only the configured owner email. The controls remain disabled until the API and firmware command handlers are implemented and tested.
+The responsive Settings interface is available at `/settings.html` in the Web Manager. This PR does not implement or verify Cloudflare Access. Configure an Access application for every public hostname, verify the policy with an unauthenticated browser, and keep the controls disabled until the API and firmware command handlers are implemented and tested.
 
 ## Stage 02 — control-plane foundation
 
-A dedicated Cloudflare D1 database named `vanterion-os-control-db` has been created in the VANTERION project account. The schema is versioned in `cloud/migrations/0001_os_control.sql`.
+A D1 database named `vanterion-os-control-db` exists in one connected Cloudflare account, but the GitHub Vanterion deployment account is different and the database currently has zero tables. Confirm the intended Cloudflare account before binding it. The schema is versioned in `cloud/migrations/0001_os_control.sql`; it has not been applied.
 
-The database contains:
+After the migration is applied to the confirmed non-production database, it will contain:
 
 - `device_status`: latest device name, online state, Wi-Fi/IP, firmware version, brightness, volume, mute state, and last-seen timestamp.
 - `device_commands`: short-lived, allow-listed commands with pending/claimed/acknowledged/expired/failed states.
@@ -17,7 +17,7 @@ The existing Cloudflare R2 bucket remains the media-file store. D1 is only for d
 
 ## Protect the Settings page and API
 
-Use a self-hosted Cloudflare Zero Trust Access application for the Web Manager hostname. Keep the Allow policy restricted to the owner's exact email address only. Do not use a broad Everyone policy.
+Before exposing the Web Manager, configure a self-hosted Cloudflare Zero Trust Access application for every hostname, including workers.dev if enabled. Keep the Allow policy restricted to the intended owner identity. Do not use a broad Everyone policy. This configuration is not verified by this PR.
 
 The Web Manager Worker must validate the `Cf-Access-Jwt-Assertion` JWT (signature using the Access team JWKS, issuer, audience, and expiry) on every browser Settings API request. Do not trust an email header supplied by the browser.
 
