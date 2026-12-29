@@ -5,13 +5,15 @@ for (const [input, output] of sliders) {
   $(input).addEventListener("input", () => { $(output).value = $(input).value + "%"; });
 }
 async function checkDevice() {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch("/api/os/status", { headers: { "Accept": "application/json" }, cache: "no-store" });
+    const response = await fetch("/api/os/status", { headers: { "Accept": "application/json" }, cache: "no-store", signal: controller.signal });
     if (!response.ok) throw new Error("Device API unavailable");
     const data = await response.json();
     $("deviceState").textContent = data.online ? "Device online" : "Device offline";
     $("deviceDetail").textContent = data.online ? "Connected to VANTERION OS" : "Waiting for device connection";
-    $("stateDot").style.background = data.online ? "#55d69b" : "#8b91a1";
+    $("stateDot").className = "state-dot " + (data.online ? "is-online" : "is-offline");
     $("wifiState").textContent = data.wifi || "Unknown";
     $("ipAddress").textContent = data.ip || "—";
     $("apiState").textContent = "Connected";
@@ -20,8 +22,11 @@ async function checkDevice() {
   } catch {
     $("deviceState").textContent = "Not connected";
     $("deviceDetail").textContent = "Device API integration pending";
-    $("stateDot").style.background = "#d5a64d";
+    $("stateDot").className = "state-dot is-warning";
     $("apiState").textContent = "Not configured";
+    $("notice").textContent = "Read-only preview. Device status is unavailable; controls remain disabled until the authenticated command API and firmware acknowledgements are tested.";
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 }
 checkDevice();
