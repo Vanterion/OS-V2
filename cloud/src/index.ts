@@ -29,9 +29,62 @@ function json(data: unknown, status = 200, cors: Record<string, string> = {}): R
   });
 }
 
-function authorized(request: Request, env: Env): boolean {
+async function constantTimeEqual(left: string, right: string): Promise<boolean> {
+  const encoder = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(left)),
+    crypto.subtle.digest("SHA-256", encoder.encode(right))
+  ]);
+  const x = new Uint8Array(a);
+  const y = new Uint8Array(b);
+  let mismatch = 0;
+  for (let i = 0; i < x.length; i++) mismatch |= x[i] ^ y[i];
+  return mismatch === 0;
+}
+
+async function authorized(request: Request, env: Env): Promise<boolean> {
   const header = request.headers.get("authorization") || "";
-  return Boolean(env.DEVICE_API_TOKEN) && header === `Bearer ${env.DEVICE_API_TOKEN}`;
+  return Boolean(env.DEVICE_API_TOKEN) && await constantTimeEqual(header, `Bearer ${env.DEVICE_API_TOKEN}`);
+}
+
+async function readBoundedJson(request: Request, maxBytes: number): Promise<{ ok: true; value: unknown } | { ok: false; tooLarge: boolean }> {
+  const contentLength = request.headers.get("Content-Length");
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (!Number.isSafeInteger(declared) || declared < 0) return { ok: false, tooLarge: false };
+    if (declared > maxBytes) return { ok: false, tooLarge: true };
+  }
+  if (!request.body) return { ok: false, tooLarge: false };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, tooLarge: false };
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return { ok: true, value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+  } catch {
+    return { ok: false, tooLarge: false };
+  }
 }
 
 function safeName(input: string): string {
@@ -60,7 +113,7 @@ export default {
       return reply({ ok: true, service: "VANTERION VISION Cloud API" });
     }
 
-    if (!authorized(request, env)) return reply({ error: "Unauthorized" }, 401);
+    if (!await authorized(request, env)) return reply({ error: "Unauthorized" }, 401);
 
     if (url.pathname === "/api/gallery" && request.method === "GET") {
       const cursor = url.searchParams.get("cursor") || undefined;
@@ -100,12 +153,15 @@ export default {
     }
 
     if (url.pathname === "/api/wallpaper" && request.method === "PUT") {
-      let body: { key?: unknown };
-      try {
-        body = await request.json() as { key?: unknown };
-      } catch {
-        return reply({ error: "Expected JSON body" }, 400);
+      if (!(request.headers.get("Content-Type") || "").includes("application/json")) {
+        return reply({ error: "Expected application/json" }, 415);
       }
+      const parsed = await readBoundedJson(request, 8192);
+      if (!parsed.ok) return reply({ error: parsed.tooLarge ? "Request body too large" : "Invalid JSON body" }, parsed.tooLarge ? 413 : 400);
+      if (!parsed.value || typeof parsed.value !== "object" || Array.isArray(parsed.value)) {
+        return reply({ error: "Expected JSON object" }, 400);
+      }
+      const body = parsed.value as { key?: unknown };
       if (typeof body.key !== "string" || !body.key || body.key.includes("..") || body.key.startsWith("system/")) {
         return reply({ error: "Invalid image key" }, 400);
       }
