@@ -25,6 +25,13 @@
   #define VISION_MEDIA_WEB_PASSWORD ""
 #endif
 
+#ifndef VISION_ROOT_CA_CERT
+  #define VISION_ROOT_CA_CERT ""
+#endif
+#ifndef VISION_MEDIA_WEB_PASSWORD
+  #define VISION_MEDIA_WEB_PASSWORD ""
+#endif
+
 // CYD ESP32-2432S028R: ILI9341 TFT + XPT2046 touch.
 // TFT_eSPI pin/controller setup is supplied in platformio.ini build_flags.
 
