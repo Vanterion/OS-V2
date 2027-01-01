@@ -137,8 +137,8 @@ bool secureMediaTokenMatches(const String &authorization) {
 
 bool authorizeMediaRequest() {
   if (strlen(VISION_MEDIA_WEB_PASSWORD) < 16) {
-    mediaWeb.send(503, "application/json", "{\\"error\\":\\"Media control password is not configured\\"}");
-    return false;
+    mediaWeb.send(503, "application/json", "{\"error\":\"Media control password is not configured\"}");
+    mediaWeb.send(401, "application/json", "{\"error\":\"Unauthorized\"}");
   }
   if (!secureMediaTokenMatches(mediaWeb.header("Authorization"))) {
     mediaWeb.send(401, "application/json", "{\\"error\\":\\"Unauthorized\\"}");
