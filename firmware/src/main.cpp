@@ -21,6 +21,15 @@
   #define VISION_WIFI_PASSWORD ""
   #define VISION_API_URL ""
   #define VISION_DEVICE_TOKEN ""
+  #define VISION_ROOT_CA_CERT ""
+  #define VISION_MEDIA_WEB_PASSWORD ""
+#endif
+
+#ifndef VISION_ROOT_CA_CERT
+  #define VISION_ROOT_CA_CERT ""
+#endif
+#ifndef VISION_MEDIA_WEB_PASSWORD
+  #define VISION_MEDIA_WEB_PASSWORD ""
 #endif
 
 // CYD ESP32-2432S028R: ILI9341 TFT + XPT2046 touch.
@@ -87,11 +96,11 @@ button{border:0;border-radius:12px;padding:13px 18px;background:#526dff;color:wh
 button.secondary{background:#30394a}input[type=range]{padding:0;accent-color:#7185ff}
 #status{min-height:22px;color:#aab8ff;font-size:13px}
 </style><main><h1>VANTERION MEDIA</h1><p>Stream MP3 to your device speaker over Wi-Fi. Nothing is saved.</p>
-<form id="play"><input id="url" type="url" required placeholder="http://example.com/song.mp3"><button>Play</button><button class="secondary" type="button" id="stop">Stop</button></form>
+<form id="play"><input id="password" type="password" required autocomplete="current-password" placeholder="Media control password"><input id="url" type="url" required placeholder="http://example.com/song.mp3"><button>Play</button><button class="secondary" type="button" id="stop">Stop</button></form>
 <p>Volume</p><input id="volume" type="range" min="0" max="100" value="65"><div id="status">Ready</div>
 <script>
 const status=document.querySelector('#status');
-async function send(path,body){try{const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const j=await r.json();status.textContent=j.message||j.error||r.statusText;}catch(e){status.textContent='Cannot reach device';}}
+async function send(path,body){try{const password=document.querySelector('#password').value;const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','Authorization':'Bearer '+password},body:body?JSON.stringify(body):undefined});const j=await r.json();status.textContent=j.message||j.error||r.statusText;}catch(e){status.textContent='Cannot reach device';}}
 document.querySelector('#play').onsubmit=e=>{e.preventDefault();send('/api/play',{url:document.querySelector('#url').value});};
 document.querySelector('#stop').onclick=()=>send('/api/stop');
 document.querySelector('#volume').oninput=e=>send('/api/volume',{value:Number(e.target.value)/100});
@@ -103,14 +112,57 @@ void stopAudio() {
   nowPlaying = "";
 }
 
+bool configureTls(WiFiClientSecure &tls) {
+  if (strlen(VISION_ROOT_CA_CERT) == 0) {
+    statusText = "Set trusted root CA certificate in secrets.h";
+    return false;
+  }
+  tls.setCACert(VISION_ROOT_CA_CERT);
+  return true;
+}
+
+bool secureMediaTokenMatches(const String &authorization) {
+  const char prefix[] = "Bearer ";
+  if (!authorization.startsWith(prefix)) return false;
+  const String supplied = authorization.substring(sizeof(prefix) - 1);
+  const size_t expectedLength = strlen(VISION_MEDIA_WEB_PASSWORD);
+  const size_t suppliedLength = supplied.length();
+  size_t difference = expectedLength ^ suppliedLength;
+  for (size_t i = 0; i < expectedLength; ++i) {
+    const uint8_t actual = i < suppliedLength ? (uint8_t)supplied[i] : 0;
+    difference |= (size_t)(actual ^ (uint8_t)VISION_MEDIA_WEB_PASSWORD[i]);
+  }
+  return difference == 0;
+}
+
+bool authorizeMediaRequest() {
+  if (strlen(VISION_MEDIA_WEB_PASSWORD) < 16) {
+    mediaWeb.send(503, "application/json", "{\"error\":\"Media control password is not configured\"}");
+    return false;
+  }
+  if (!secureMediaTokenMatches(mediaWeb.header("Authorization"))) {
+    mediaWeb.send(401, "application/json", "{\"error\":\"Unauthorized\"}");
+    return false;
+  }
+  return true;
+}
+
 void beginWebMedia() {
+  if (strlen(VISION_MEDIA_WEB_PASSWORD) < 16) {
+    Serial.println("[MEDIA WEB] Disabled: configure VISION_MEDIA_WEB_PASSWORD (minimum 16 characters).");
+    return;
+  }
+  const char *headerKeys[] = {"Authorization"};
+  mediaWeb.collectHeaders(headerKeys, 1);
   mediaWeb.on("/", HTTP_GET, []() {
     mediaWeb.send_P(200, "text/html; charset=utf-8", MEDIA_WEB_PAGE);
   });
   mediaWeb.on("/api/status", HTTP_GET, []() {
+    if (!authorizeMediaRequest()) return;
     mediaWeb.send(200, "application/json", String("{\"playing\":") + (mp3 && mp3->isRunning() ? "true" : "false") + ",\"name\":\"" + nowPlaying + "\"}");
   });
   mediaWeb.on("/api/play", HTTP_POST, []() {
+    if (!authorizeMediaRequest()) return;
     DynamicJsonDocument body(768);
     if (deserializeJson(body, mediaWeb.arg("plain"))) {
       mediaWeb.send(400, "application/json", "{\"error\":\"Invalid JSON\"}"); return;
@@ -131,10 +183,12 @@ void beginWebMedia() {
     mediaWeb.send(200, "application/json", "{\"message\":\"Playing on device speaker\"}");
   });
   mediaWeb.on("/api/stop", HTTP_POST, []() {
+    if (!authorizeMediaRequest()) return;
     stopAudio();
     mediaWeb.send(200, "application/json", "{\"message\":\"Stopped\"}");
   });
   mediaWeb.on("/api/volume", HTTP_POST, []() {
+    if (!authorizeMediaRequest()) return;
     DynamicJsonDocument body(128);
     if (deserializeJson(body, mediaWeb.arg("plain"))) {
       mediaWeb.send(400, "application/json", "{\"error\":\"Invalid JSON\"}"); return;
@@ -386,7 +440,7 @@ bool downloadJpegToSd(const String &key) {
 
   WiFiClientSecure tls;
   // Prototype only. Production firmware must validate the Worker TLS certificate.
-  tls.setInsecure();
+  if (!configureTls(tls)) return false;
   HTTPClient http;
   const String url = apiBase() + "/api/files/" + encodePathPart(key);
   if (!http.begin(tls, url)) {
@@ -580,7 +634,7 @@ bool requestJson(const String &path, const char *method, const String &body, Dyn
 
   WiFiClientSecure tls;
   // Prototype only: replace setInsecure() with certificate validation before public release.
-  tls.setInsecure();
+  if (!configureTls(tls)) return false;
 
   HTTPClient http;
   const String url = apiBase() + path;
@@ -776,7 +830,7 @@ bool cacheSelectedMedia() {
   }
 
   WiFiClientSecure tls;
-  tls.setInsecure();
+  if (!configureTls(tls)) return false;
   HTTPClient http;
   const String url = apiBase() + "/api/files/" + encodePathPart(mediaFiles[mediaSelected].key);
   if (!http.begin(tls, url)) {

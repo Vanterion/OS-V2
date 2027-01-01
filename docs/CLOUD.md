@@ -40,7 +40,7 @@ Do not treat CORS as authentication. All API routes other than `/health` still r
 
 ## Device integration status
 
-The browser manager can upload files, list the Cloud Gallery, preview browser-supported images, and save a selected wallpaper key. The CYD firmware can fetch and render baseline JPEG files from R2 using the SD card as a temporary cache. It does not render PNG/WebP or play audio/video yet. The firmware's TLS certificate verification is currently disabled for prototype bring-up and must be fixed before production. Do not deploy this firmware for untrusted networks until certificate validation is enabled.
+The browser manager can upload files, list the Cloud Gallery, preview browser-supported images, and save a selected wallpaper key. The CYD firmware can fetch and render baseline JPEG files from R2 using the SD card as a temporary cache. It does not render PNG/WebP or play audio/video yet. Firmware HTTPS requests fail closed unless `VISION_ROOT_CA_CERT` is configured in the ignored `firmware/include/secrets.h` file as a PEM root CA string. The local media control server is disabled unless `VISION_MEDIA_WEB_PASSWORD` is configured there with at least 16 characters. Its API routes require `Authorization: Bearer <password>`; the browser UI asks for the password at runtime and does not persist it. Keep this password separate from `VISION_DEVICE_TOKEN` and never commit `secrets.h`.
 
 
 ## Hybrid media mode
